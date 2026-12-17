@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if ([Environment]::OSVersion.Version.Build -lt 22000 -or -not [Environment]::Is64BitProcess) {
+if ((-not $PackageOnly -and [Environment]::OSVersion.Version.Build -lt 22000) -or -not [Environment]::Is64BitProcess) {
     throw 'A captura JWL requer Windows 11 e PowerShell x64.'
 }
 $repoRoot = Split-Path -Parent $PSScriptRoot
