@@ -147,38 +147,38 @@ class SettingsService:
             defaults = AppSettings()
             filtered = {}
             invalid = False
-            for field in fields(AppSettings):
-                if field.name not in data:
+            for item in fields(AppSettings):
+                if item.name not in data:
                     continue
-                value = data[field.name]
-                default = getattr(defaults, field.name)
+                value = data[item.name]
+                default = getattr(defaults, item.name)
                 valid = type(value) is type(default)
-                if valid and field.name in {"obs_port", "camera_rtsp_port"}:
+                if valid and item.name in {"obs_port", "camera_rtsp_port"}:
                     valid = 1 <= value <= 65535
-                if valid and field.name == "window_layouts":
+                if valid and item.name == "window_layouts":
                     from meeting_assistant.services.window_layout import valid_layout
 
                     valid = valid_layout(value)
-                if valid and field.name == "audio_profile":
+                if valid and item.name == "audio_profile":
                     valid = value in {"shared", "whatsapp_zoom"}
-                if valid and field.name == "audio_gains_db":
+                if valid and item.name == "audio_gains_db":
                     import math
 
                     valid = all(
                         isinstance(k, str) and type(v) in (int, float) and math.isfinite(v) and -30 <= v <= 18
                         for k, v in value.items()
                     )
-                if valid and field.name == "audio_sync_offsets_ms":
+                if valid and item.name == "audio_sync_offsets_ms":
                     valid = all(
                         isinstance(k, str) and type(v) is int and -950 <= v <= 20000
                         for k, v in value.items()
                     )
-                if valid and field.name == "display_settings_version":
+                if valid and item.name == "display_settings_version":
                     valid = value >= 1
-                if valid and field.name in {"obs_host", "scene_background", "scene_speaker", "scene_media"}:
+                if valid and item.name in {"obs_host", "scene_background", "scene_speaker", "scene_media"}:
                     valid = bool(value.strip())
                 if valid:
-                    filtered[field.name] = value
+                    filtered[item.name] = value
                 else:
                     invalid = True
             settings = AppSettings(**filtered)
