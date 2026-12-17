@@ -161,7 +161,9 @@ def physical_choices(client):
         x
         for x in choices(client, MIC, "device_id")
         if x["itemValue"] not in ("", "default")
-        and not any(t in x["itemName"].casefold() for t in ("cable", "voicemeeter", "virtual"))
+        and not any(
+            t in x["itemName"].casefold() for t in ("cable", "voicemeeter", "virtual", "v-mic", "v-out")
+        )
     ]
 
 

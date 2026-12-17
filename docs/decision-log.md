@@ -430,6 +430,18 @@ Remediação completa das fragilidades apontadas em auditoria técnica (F1–F9)
 
 **Evidência:** Causa raiz demonstrada via inspeção direta da ACL de `MMDevices` no Windows 11; suíte de testes do Assistente AV, stress adversarial e Ruff aprovados sem violações.
 
+## 2026-12-17 — Versão 1.2.5: `ReadWriteSubTree` em `MMDevices`, Integração `V-OUT`, Seleção da Janela da Reunião Zoom e Layout do Botão
+
+**Retorno:** Em campo no PC do Salão (`v1.2.4`), a captura de erro revelou `"Não é possível gravar na chave do Registro"` devido a `RegistryKeyPermissionCheck::Default`, `Zoom → Salão` projetou o hub preto `ZPPTopWndClass` do Zoom Workplace e expandiu o botão de ícone com texto, e os controles de áudio permaneciam ocultos.
+
+**Decisão:**
+1. Passar `RegistryKeyPermissionCheck::ReadWriteSubTree` junto com `RegistryRights::SetValue` em `OpenSubKey` nos scripts elevados;
+2. Aceitar `v-out`/`v-mic` em `audio_routes.py` e `obs_audio.py`, abrir automaticamente a aba `Envio` quando `gain_ready` for falso, auto-salvar `auto_mute_mic_for_jwl_media`, alertar falhas de `_save()` e empacotar `win32com.client`;
+3. Ignorar `ZPPTopWndClass` sem view de reunião filha em `zoom_hall_service.py` (atualizando apenas `docs/hall-policy-candidate.json` como `physical_pending`, preservando o checkpoint histórico) e manter `button.setText("")` no botão `Zoom → Salão`.
+
+**Evidência:** Reprodução exata da falha/correção `.SetValue()` via PowerShell no Windows 11; testes de descoberta Zoom, layout de UI, áudio, Assistente AV, baseline e Ruff aprovados. Ensaio físico no Salão pendente.
+
+
 
 
 

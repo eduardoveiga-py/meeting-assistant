@@ -486,7 +486,7 @@ def generate_elevation_script(
         ") {",
         "    $reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(",
         "        $SubKey,",
-        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::Default,",
+        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,",
         "        [System.Security.AccessControl.RegistryRights]::SetValue",
         "    )",
         "    if ($null -ne $reg) {",

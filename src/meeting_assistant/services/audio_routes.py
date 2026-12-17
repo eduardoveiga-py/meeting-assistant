@@ -33,7 +33,7 @@ def virtual_outputs():
             if (
                 getattr(device.state, "value", device.state) == 1
                 and AudioUtilities.GetEndpointDataFlow(device.id, 1) == 0
-                and any(t in name.casefold() for t in ("cable", "virtual", "voicemeeter"))
+                and any(t in name.casefold() for t in ("cable", "virtual", "voicemeeter", "v-out"))
             ):
                 devices.append({"itemName": name, "itemValue": device.id})
         return devices
@@ -47,7 +47,9 @@ def validate_route(client, data):
         raise ValueError("Perfil de áudio desconhecido.")
     monitor = monitoring_device(client)
     monitor_id, monitor_name = monitor.get("monitorDeviceId", ""), monitor.get("monitorDeviceName", "")
-    if monitor_id in {"", "default"} or not any(t in monitor_name.casefold() for t in ("cable", "virtual")):
+    if monitor_id in {"", "default"} or not any(
+        t in monitor_name.casefold() for t in ("cable", "virtual", "voicemeeter", "v-out")
+    ):
         raise ValueError("Selecione CABLE Input como dispositivo explícito de monitoramento do OBS.")
     has_zoom = bool(data.get("applications", {}).get("Zoom"))
     destination = data.get("whatsapp_device", "")

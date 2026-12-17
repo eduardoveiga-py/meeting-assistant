@@ -411,11 +411,12 @@ def test_apply_device_modifications_subprocess():
 
 
 def test_elevation_script_uses_set_value_rights_for_windows11_mmdevices():
-    """Regression INC-042: MMDevices ACLs reject Set-ItemProperty (KEY_WRITE) even as Admin."""
+    """Regression INC-042: MMDevices ACLs reject Set-ItemProperty (KEY_WRITE) and Default checkMode."""
     script = generate_elevation_script(
         {"{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}": "V-OUT Zoom (Envio)"},
         ["{0.0.0.00000000}.{22222222-2222-3333-4444-555555555555}"],
     )
+    assert "[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree" in script
     assert "[System.Security.AccessControl.RegistryRights]::SetValue" in script
     assert "Set-RegistryValueMinimalRights" in script
     assert "Set-ItemProperty" not in script

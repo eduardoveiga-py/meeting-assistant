@@ -648,7 +648,7 @@ def generate_os_optimization_script(error_log_path: str | None = None) -> str:
         ") {\n"
         "    $reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\n"
         "        $SubKey,\n"
-        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::Default,\n"
+        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,\n"
         "        [System.Security.AccessControl.RegistryRights]::SetValue\n"
         "    )\n"
         "    if ($null -ne $reg) {\n"

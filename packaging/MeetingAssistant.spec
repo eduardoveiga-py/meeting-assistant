@@ -15,6 +15,8 @@ a = Analysis(
         "comtypes.client",
         "pythoncom",
         "pywintypes",
+        "win32com",
+        "win32com.client",
         "pycaw",
         "pycaw.pycaw",
         "pywinauto",

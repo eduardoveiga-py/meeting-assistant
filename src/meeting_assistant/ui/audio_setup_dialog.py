@@ -566,6 +566,9 @@ class AudioSetupDialog(QDialog):
             self._apply_snapshot(result)
             if action == "prepare":
                 self.route_confirmation.setChecked(False)
+            elif action == "inspect" and self.tabs.currentIndex() == 1:
+                if not any(s.get("gain_ready") for s in self._source_states.values()):
+                    self.tabs.setCurrentIndex(0)
         if action in {"prepare", "inspect"}:
             self._pending_selection = None
         self.refresh_enabled()

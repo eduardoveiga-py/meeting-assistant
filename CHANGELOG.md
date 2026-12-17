@@ -1,5 +1,12 @@
 # Histórico de alterações
 
+## [1.2.5] — Correção `ReadWriteSubTree` no Assistente AV, Cabos `V-OUT`, `Zoom → Salão` e Layout — 17/12/2026
+
+- **Escrita no Registro `MMDevices` (`INC-042`):** Correção do segundo argumento de `OpenSubKey` para `[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree` em `windows_transmission_optimizer.py` e `windows_core_audio.py`, eliminando a exceção `.NET` `"Não é possível gravar na chave do Registro"` e aplicando efetivamente todas as otimizações e renomeações de dispositivos.
+- **Compatibilidade `V-OUT`/`V-MIC` e Visibilidade dos Controles de Áudio:** Inclusão de `"v-out"`/`"v-mic"` nos filtros de cabos virtuais em `audio_routes.py` e `obs_audio.py`, abertura automática da aba **Envio** em `AudioSetupDialog` quando nenhuma fonte tem filtros prontos, salvamento imediato de *"Silenciar mesa durante mídias"*, alerta explícito em falha de **Salvar ajustes** e empacotamento de `win32com.client` em `MeetingAssistant.spec`.
+- **Seleção da Janela Real da Reunião em `Zoom → Salão`:** Exclusão da janela de hub/launcher vazia `ZPPTopWndClass` (*Zoom Workplace* sem controles/views de reunião) em `zoom_hall_service.py`, projetando a janela efetiva da reunião (`ConfMultiTabContentWndClass` / `ZPContentViewWndClass`).
+- **Preservação do Layout do Botão `Zoom → Salão`:** Remoção de `button.setText(...)` no botão de ícone `OperatingMode.ZOOM` em `MainWindow._on_zoom_hall_active`, mantendo a largura original da mesa de corte e atualizando apenas o tooltip.
+
 ## [1.2.4] — Correção de Escrita `MMDevices` sob UAC no Assistente AV (`INC-042`) — 17/12/2026
 
 - **Correção do Erro `código 1` nas Otimizações de Transmissão e Dispositivos AV:** Substituição de `Set-ItemProperty` por abertura explícita com `[System.Security.AccessControl.RegistryRights]::SetValue` nos scripts PowerShell elevados de `windows_transmission_optimizer.py` e `windows_core_audio.py`, respeitando a ACL `SetValue, ReadKey` das chaves `MMDevices` do Windows 11.

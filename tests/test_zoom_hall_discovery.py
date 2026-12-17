@@ -457,3 +457,19 @@ def test_return_activation_rearmed_for_next_operator_click(monkeypatch):
         state["cloaked"] = 0
         service._poll_return()
     assert calls == [1, 1, 1]
+
+
+def test_zoom_workplace_home_shell_ignored_in_favor_of_operator_meeting_window(monkeypatch):
+    """ZPPTopWndClass without meeting child views is the empty Workplace hub and must not be projected."""
+    service, records = setup_windows(
+        monkeypatch,
+        {
+            1: {"class": "ZPPTopWndClass", "controls": False},
+            2: {"class": "ConfMultiTabContentWndClass", "controls": True},
+        },
+    )
+    selected = service._find_zoom_window()
+    assert selected is not None
+    assert selected.hwnd == 2
+    assert records[-1]["result"] == "selected"
+    assert records[-1]["selected_hwnd"] == 2

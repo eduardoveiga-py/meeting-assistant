@@ -475,6 +475,14 @@ class ZoomHallService(QObject):
                 )
                 if class_name not in (_ZOOM_WINDOW_CLASS, "ZPPTopWndClass", "ConfMultiTabContentWndClass"):
                     return True
+                # ZPPTopWndClass is the Zoom Workplace home/launcher window (renders black/empty
+                # when projected) unless it actively hosts a meeting child view.
+                if class_name == "ZPPTopWndClass" and not (
+                    controls
+                    or has_descendant_class(hwnd, "ConfMultiTabContentWndClass")
+                    or has_descendant_class(hwnd, _ZOOM_WINDOW_CLASS)
+                ):
+                    return True
                 # A previous app instance may have hidden this window. Its
                 # process/class/controls identify it even without our HWND cache.
                 if rect.width < 300 or rect.height < 180:

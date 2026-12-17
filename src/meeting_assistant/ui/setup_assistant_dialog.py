@@ -184,6 +184,7 @@ class SetupAssistantDialog(QDialog):
         )
         # The same checkbox is saved by the editor, with no duplicate audio setting.
         self.audio.volume_body.insertWidget(2, self.editor.auto_mute_mic_for_jwl_media)
+        self.editor.auto_mute_mic_for_jwl_media.toggled.connect(self._persist_auto_mute_toggle)
 
         self.installation_scroll = QScrollArea()
         self.installation_scroll.setWidgetResizable(True)
@@ -266,7 +267,7 @@ class SetupAssistantDialog(QDialog):
         root.addWidget(self.status)
         row = QHBoxLayout()
         self.save_button = QPushButton("Salvar ajustes")
-        self.save_button.clicked.connect(self._save)
+        self.save_button.clicked.connect(lambda: self._save(notify_error=True))
         row.addWidget(self.save_button)
         self.actions.append(self.save_button)
         close = QPushButton("Fechar")
@@ -388,7 +389,14 @@ class SetupAssistantDialog(QDialog):
             except Exception:
                 self.owner._open_av_setup()
 
-    def _save(self):
+    def _persist_auto_mute_toggle(self, checked: bool) -> None:
+        self.owner.settings.auto_mute_mic_for_jwl_media = bool(checked)
+        try:
+            self.owner.settings_service.save(self.owner.settings)
+        except Exception:
+            pass
+
+    def _save(self, *, notify_error: bool = False):
         pending = replace(self.owner.settings)
         self.editor.apply_to(pending)
         if hasattr(self, "media_dialog") and hasattr(self.media_dialog, "language_combo"):
@@ -399,8 +407,11 @@ class SetupAssistantDialog(QDialog):
             service.validate_settings(pending)
             self.owner._apply_assistant_settings(pending)
         except Exception as exc:
-            self.status.setText(str(exc) if isinstance(exc, ValueError) else "Falha ao salvar ajustes.")
+            msg = str(exc) if isinstance(exc, ValueError) else f"Falha ao salvar ajustes: {exc}"
+            self.status.setText(msg)
             self.status.show()
+            if notify_error:
+                QMessageBox.warning(self, "Não foi possível salvar os ajustes", msg)
             return False
         self.status.setText("Ajustes salvos.")
         return True

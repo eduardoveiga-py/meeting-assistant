@@ -480,8 +480,9 @@ def test_apply_elevated_os_optimizations_non_admin():
 
 
 def test_os_optimization_script_uses_set_value_rights_for_windows11_mmdevices():
-    """Regression INC-042: MMDevices ACLs reject Set-ItemProperty (KEY_WRITE) even as Admin."""
+    """Regression INC-042: MMDevices ACLs reject Set-ItemProperty (KEY_WRITE) and Default checkMode."""
     script = generate_os_optimization_script()
+    assert "[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree" in script
     assert "[System.Security.AccessControl.RegistryRights]::SetValue" in script
     assert "Set-RegistryValueMinimalRights" in script
     mmdevices_lines = [line for line in script.splitlines() if "b3f8fa53-0004-438e-9003-51a46e139bfc" in line]

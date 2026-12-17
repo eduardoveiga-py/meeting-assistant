@@ -35,7 +35,8 @@ operador foi coletada novamente nesta tarefa.
 
 | ID | Problema | Situação |
 | --- | --- | --- |
-| INC-042 | Assistente AV falha com "Falha na elevação ou cancelamento pelo usuário (código 1)" ao aplicar otimizações no Windows 11 | Causa demonstrada e corrigida em `v1.2.4`: substituição de `Set-ItemProperty` por `RegistryRights::SetValue` nas chaves `MMDevices`; ensaio físico no PC do Salão pendente. |
+| INC-043 | `Zoom → Salão` projeta janela preta do Zoom Workplace (`ZPPTopWndClass`), botão quebra layout e cabos `V-OUT` bloqueiam barras de áudio | Causa demonstrada e corrigida em `v1.2.5`: exclusão de `ZPPTopWndClass` sem view de reunião, preservação de botão icon-only, suporte a `V-OUT`/`V-MIC` e auto-aba `Envio`; ensaio físico pendente. |
+| INC-042 | Assistente AV falha com "Falha na elevação ou cancelamento pelo usuário (código 1)" ao aplicar otimizações no Windows 11 | Causa demonstrada e corrigida em `v1.2.5`: `OpenSubKey` com `ReadWriteSubTree` + `RegistryRights::SetValue` nas chaves `MMDevices`; ensaio físico no PC do Salão pendente. |
 | INC-041 | Estouro de layout em DPI alto (1.5x/2.0x), distorção por offscreen e corrida no timer de operador | Causa demonstrada e corrigida: remoção do offscreen em conftest, restauração do grid canônico de 3 linhas no MainWindow e proteção do timer em testes. 100% dos testes aprovados, baseline protegido íntegro. |
 | INC-040 | Rejeição de Drag & Drop no Windows 11 e Falha de Importação de .jwlplaylist no JW Library | Causa demonstrada e corrigida: 106 testes passando (100%), baseline íntegro |
 | INC-039 | Mídias em Ajustes, Cânticos >151, Vídeos M3, Miniaturas de Vídeo e `.jwlplaylist` | Causa demonstrada e corrigida: 962 testes passando (100%), baseline íntegro |
@@ -75,6 +76,21 @@ operador foi coletada novamente nesta tarefa.
 | INC-027 | Botão Mic Zoom sem ação | Funcionamento confirmado após correção de identidade |
 | INC-028 | Mic Zoom levava cerca de cinco segundos | Otimização implementada; latência real pendente |
 | INC-029 | Windows bloqueava executável sem fornecedor verificado | Distribuição/assinatura pendentes |
+
+## INC-043 — `Zoom → Salão` projeta tela preta do Zoom Workplace, botão quebra layout e cabos `V-OUT` ocultam barras de áudio
+
+**Relato e contexto.** No PC do Salão (`v1.2.4`), o operador relatou: (1) ao clicar em `Zoom → Salão`, a 2ª tela exibia uma janela preta do *Zoom Workplace* em vez da janela da reunião onde o operador destaca participantes, e o botão crescia com texto quebrando o layout; (2) em `Ajustes → Áudio`, as barras de volume/delay/filtros continuavam ocultas e alterações não salvavam; (3) na tela de Preparação AV, o novo log revelou `Exceção ao chamar "SetValue" com "3" argumento(s): "Não é possível gravar na chave do Registro"`.
+
+**Causas demonstradas.**
+1. **`RegistryKeyPermissionCheck::Default` em `OpenSubKey`**: Herda o modo somente-leitura de `Registry.LocalMachine`, lançando `UnauthorizedAccessException` no `.SetValue()` apesar de `RegistryRights::SetValue` ter aberto a chave. Passar `RegistryKeyPermissionCheck::ReadWriteSubTree` resolve a escrita confirmada em teste local.
+2. **Rejeição de cabos `V-OUT` em `audio_routes.py`**: O Assistente AV grava `V-OUT Zoom (Envio)` no OBS e renomeia o segundo cabo para `V-OUT Wapp (Envio)`, mas `audio_routes.py` exigia `("cable", "virtual", "voicemeeter")`, bloqueando `Ativar envio` e mantendo `gain_ready = False` (que oculta todas as barras na aba `Volumes`). Além disso, `Silenciar mesa durante mídias` ficava na aba `Áudio` onde o botão `Salvar ajustes` é oculto.
+3. **Janela `ZPPTopWndClass` do Zoom Workplace**: Em reunião com 1 janela (`ConfMultiTabContentWndClass` com `controls=True`), o hub inicial do Zoom Workplace (`ZPPTopWndClass`, `controls=False`) permanecia aberto em segundo plano e vencia a ordenação `False < True`, projetando uma janela preta/vazia no telão.
+4. **Texto em botão icon-only**: `MainWindow._on_zoom_hall_active` chamava `button.setText("⏹️ Parar Zoom → Salão")` e `button.setText("💻 Zoom → Salão")` em um botão da mesa de corte dimensionado apenas para ícone SVG.
+
+**Correção aplicada (`v1.2.5`).**
+1. Uso de `ReadWriteSubTree` + `RegistryRights::SetValue` em `windows_transmission_optimizer.py` e `windows_core_audio.py`.
+2. Reconhecimento de `"v-out"`/`"v-mic"` em `audio_routes.py` e `obs_audio.py`, redirecionamento automático para a aba `Envio` quando `gain_ready` é falso, persistência imediata do checkbox `auto_mute_mic_for_jwl_media`, diálogo de aviso em erro de `_save()` e inclusão de `win32com.client` no `.spec`.
+3. Exclusão de `ZPPTopWndClass` sem view filha de reunião em `zoom_hall_service.py` (registrada em `docs/hall-policy-candidate.json` com `validation: physical_pending`, preservando `validated-hall-baseline.json`) e manutenção de `button.setText("")` em `_on_zoom_hall_active`.
 
 ## INC-042 — Assistente AV falha com `código 1` ao aplicar otimizações de transmissão no Windows 11
 

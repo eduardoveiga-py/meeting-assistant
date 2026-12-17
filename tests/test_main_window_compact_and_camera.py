@@ -227,3 +227,31 @@ def test_main_window_rapid_whatsapp_toggling_and_thread_resilience():
         win.close()
 
 
+def test_zoom_hall_button_stays_icon_only_without_breaking_layout():
+    from meeting_assistant.core.state import OperatingMode
+
+    app, win = _make_window()
+    win.resize(380, 620)
+    win.show()
+    app.processEvents()
+    try:
+        zoom_btn = win.mode_buttons[OperatingMode.ZOOM]
+        initial_width = zoom_btn.width()
+        assert zoom_btn.text() == ""
+
+        win._on_zoom_hall_active(True, "Zoom confirmado visível no Salão")
+        app.processEvents()
+        assert zoom_btn.text() == ""
+        assert "Parar Zoom" in zoom_btn.toolTip()
+        assert abs(zoom_btn.width() - initial_width) <= 4
+
+        win._on_zoom_hall_active(False, "Zoom removido da Tela do Salão")
+        app.processEvents()
+        assert zoom_btn.text() == ""
+        assert "Exibir participantes" in zoom_btn.toolTip()
+        assert abs(zoom_btn.width() - initial_width) <= 4
+    finally:
+        win.close()
+
+
+

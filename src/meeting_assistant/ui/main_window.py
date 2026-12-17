@@ -1639,7 +1639,8 @@ class MainWindow(QMainWindow):
         button = self.mode_buttons[OperatingMode.ZOOM]
         if active:
             self.state.set_mode(OperatingMode.ZOOM)
-            button.setText("⏹️ Parar Zoom → Salão")
+            button.setText("")
+            button.setToolTip("Parar Zoom → Salão (Retornar ao JW Library na 2ª tela)")
             button.setChecked(True)
             if self.state.automation_enabled:
                 self.set_automation_status(
@@ -1654,7 +1655,8 @@ class MainWindow(QMainWindow):
             self.mode_label.setText("Salão: Zoom")
             return
 
-        button.setText("💻 Zoom → Salão")
+        button.setText("")
+        button.setToolTip("Zoom → Salão (Exibir participantes na 2ª tela)")
         self.zoom_output_label.setText("Envio previsto: OBS Virtual Camera • confira a recepção no Zoom")
         self.zoom_output_label.setText("Zoom recebe: OBS Virtual Camera • transições feitas pelo OBS")
         if self.current_obs_scene:

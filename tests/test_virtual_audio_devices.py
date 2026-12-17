@@ -82,3 +82,28 @@ def test_enum_second_cable_is_validated_without_mocking_the_output_discovery(
         })
     assert route == ("whatsapp_zoom", "second-cable")
     assert events == ["initialize", "uninitialize"]
+
+
+def test_renamed_v_out_cables_from_av_setup_are_recognized(monkeypatch):
+    obs = FakeObs()
+    monkeypatch.setattr(
+        "meeting_assistant.services.audio_routes.monitoring_device",
+        lambda _: {"monitorDeviceId": "zoom-vout", "monitorDeviceName": "V-OUT Zoom (Envio)"},
+    )
+    monkeypatch.setattr(
+        "meeting_assistant.services.audio_routes.virtual_outputs",
+        lambda: [
+            {"itemName": "V-OUT Zoom (Envio)", "itemValue": "zoom-vout"},
+            {"itemName": "V-OUT Wapp (Envio)", "itemValue": "wapp-vout"},
+        ],
+    )
+    route = validate_route(
+        obs,
+        {
+            "profile": "whatsapp_zoom",
+            "whatsapp_device": "wapp-vout",
+            "applications": {"Zoom": "Playing:class:zoom.exe"},
+            "gains_db": {},
+        },
+    )
+    assert route == ("whatsapp_zoom", "wapp-vout")
