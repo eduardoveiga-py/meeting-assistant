@@ -139,7 +139,20 @@ def test_generated_installer_escapes_paths_and_is_valid_windows_powershell(tmp_p
 def test_native_installation_failure_does_not_claim_success(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "obs_directory", lambda _: tmp_path)
     monkeypatch.setattr(service.sys, "frozen", False, raising=False)
-    run = Mock(return_value=SimpleNamespace(returncode=1))
+    run = Mock(return_value=SimpleNamespace(returncode=1, stderr=b"OBS antigo encontrado\n", stdout=b""))
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(run=run, CREATE_NO_WINDOW=0))
-    with pytest.raises(ValueError, match="não confirmada"):
+    with pytest.raises(ValueError, match="não confirmada.*OBS antigo encontrado"):
         service.install_jwl_plugin(AppSettings())
+
+
+def test_frozen_install_jwl_plugin_uses_bundled_installer(tmp_path, monkeypatch):
+    obs_dir = tmp_path / "OBS"
+    monkeypatch.setattr(service, "obs_directory", lambda _: obs_dir)
+    monkeypatch.setattr(service.sys, "frozen", True, raising=False)
+    called = Mock(return_value="Plugin JWL instalado e verificado.")
+    from meeting_assistant.services import packaged_native
+
+    monkeypatch.setattr(packaged_native, "install_bundled_jwl", called)
+    result = service.install_jwl_plugin(AppSettings())
+    called.assert_called_once()
+    assert "Plugin JWL instalado" in result

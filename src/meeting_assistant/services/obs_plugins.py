@@ -35,6 +35,18 @@ def obs_directory(settings):
     return executable.parent.parent.parent
 
 
+def _decode_detail(result):
+    for stream in (getattr(result, "stderr", None), getattr(result, "stdout", None)):
+        if not stream:
+            continue
+        text = stream.decode("utf-8", errors="replace") if isinstance(stream, bytes) else str(stream)
+        for line in text.splitlines():
+            cleaned = line.strip()
+            if cleaned:
+                return cleaned
+    return ""
+
+
 def _source_script(name, settings):
     directory = obs_directory(settings)
     script = Path(__file__).resolve().parents[3] / "scripts" / name
@@ -54,16 +66,21 @@ def _source_script(name, settings):
     ]
     result = subprocess.run(args, capture_output=True, timeout=600, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
-        raise ValueError(
+        detail = _decode_detail(result)
+        base = (
             "Instalação não confirmada. Feche OBS; para câmera/ponte, feche também "
             "WhatsApp, Zoom e pare a câmera do app. Aceite a permissão do Windows e tente novamente."
         )
+        raise ValueError(f"{base} Detalhe: {detail}" if detail else base)
     return "Componente instalado/verificado. Abra o OBS e verifique em OBS e vídeo → Fontes."
 
 
 def install_jwl_plugin(settings):
     if getattr(sys, "frozen", False):
-        raise ValueError("Use o instalador completo para reparar o plugin JWL nesta distribuição.")
+        from meeting_assistant.services.packaged_native import install_bundled_jwl
+
+        obs_directory(settings)
+        return install_bundled_jwl(settings)
     return _source_script("ensure-jwl-capture.ps1", settings)
 
 

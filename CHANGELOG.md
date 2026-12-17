@@ -1,5 +1,12 @@
 # Histórico de alterações
 
+## [1.2.1] — Plugin JWL Integrado ao Instalador e Reparo no App Empacotado — 17/12/2026
+
+- **Plugin JWL incluído no Instalador (`.exe`):** O workflow de build (`release.yml`) e o instalador Inno Setup (`packaging/MeetingAssistant.iss`) agora incluem e instalam automaticamente o pacote verificado `jwl-capture` (`meeting-assistant-jwl-capture.dll`) na pasta do OBS durante a instalação completa.
+- **Reparo pelo App Empacotado:** `obs_plugins.install_jwl_plugin()` e `packaged_native.install_bundled_jwl()` agora executam o instalador embutido `jwl-capture\install-jwl-capture.ps1` com elevação UAC quando o app roda empacotado, permitindo instalar ou reparar o plugin JWL diretamente pelos Ajustes sem precisar de pasta `scripts/`.
+- **Diagnóstico de Falha Aprimorado:** `_source_script()` em `obs_plugins.py` exibe o detalhe real retornado pelo PowerShell em caso de erro.
+- **Cobertura de Testes:** Total de 1009 testes automatizados aprovados e zero violações no Ruff.
+
 ## [1.2.0] — Retorno Instantâneo de Mídia, Estabilidade de Layout, Preflight Resiliente e v2-Hardened — 25/10/2026
 
 - **Retorno Instantâneo de Mídia Externa:** Eliminação do atraso de 10 segundos ao interromper mídia externa. Ocultação imediata do popup de controle, elevação prioritária da saída da 2ª tela do JW Library (`HWND_TOPMOST` e `SW_RESTORE`), reativação instantânea do guardião do Zoom/JWL e transição ágil no OBS para a cena Palco.

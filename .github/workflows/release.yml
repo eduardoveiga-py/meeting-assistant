@@ -45,13 +45,19 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile(
             (Join-Path $PWD 'packaging/installer-preflight.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count) { throw ($errors | Out-String) }
-          python -c "from meeting_assistant.services.packaged_native import installation_script; from pathlib import Path; Path('elevation-check.ps1').write_text(installation_script('C:/Program Files/Meeting Assistant/native', 'D:/OBS Studio'), encoding='utf-8')"
+          python -c "from meeting_assistant.services.packaged_native import installation_script, jwl_installation_script; from pathlib import Path; Path('elevation-check.ps1').write_text(installation_script('C:/Program Files/Meeting Assistant/native', 'D:/OBS Studio'), encoding='utf-8'); Path('jwl-elevation-check.ps1').write_text(jwl_installation_script('C:/Program Files/Meeting Assistant/jwl-capture', 'D:/OBS Studio'), encoding='utf-8')"
           [System.Management.Automation.Language.Parser]::ParseFile(
             (Join-Path $PWD 'elevation-check.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'jwl-elevation-check.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count) { throw ($errors | Out-String) }
       - name: Build and verify native camera and OBS bridge
         shell: pwsh
         run: ./scripts/build-video-native.ps1
+      - name: Download and verify JWL capture plugin package
+        shell: pwsh
+        run: ./scripts/ensure-jwl-capture.ps1 -PackageOnly
       - name: Download signed Microsoft runtime
         shell: pwsh
         run: |
@@ -72,6 +78,7 @@ jobs:
           $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
           if (-not $check.ok -or -not $check.frozen -or $check.app_version -ne $version) { throw 'Invalid runtime report' }
           Copy-Item -Recurse build/video-native/package dist/MeetingAssistant/native
+          Copy-Item -Recurse build/jwl-capture/package dist/MeetingAssistant/jwl-capture
           Compress-Archive -Path dist/MeetingAssistant -DestinationPath build/MeetingAssistant-${version}-Windows11-x64-portable.zip
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -126,6 +133,9 @@ jobs:
           if (-not (Test-Path "$target/native/MeetingAssistantMediaSource.dll")) { throw 'Native bundle missing' }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$target/native/install-video-native.ps1" -Component All -VerifyOnly
           if ($LASTEXITCODE -ne 0) { throw 'Installed native bundle integrity failed' }
+          if (-not (Test-Path "$target/jwl-capture/meeting-assistant-jwl-capture.dll")) { throw 'JWL capture bundle missing' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$target/jwl-capture/install-jwl-capture.ps1" -VerifyOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Installed JWL capture bundle integrity failed' }
           $process = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($process.ExitCode -ne 0 -or (Test-Path "$target/MeetingAssistant.exe")) { throw 'Uninstall failed' }
           if (-not (Test-Path $settings) -or (Get-FileHash $settings).Hash -ne $settingsHash) { throw 'User settings not preserved' }

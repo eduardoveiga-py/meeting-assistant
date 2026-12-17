@@ -411,5 +411,17 @@ Remediação completa das fragilidades apontadas em auditoria técnica (F1–F9)
 
 **Evidência:** Todos os 1005 testes automatizados passam com 100% de aprovação. O baseline do Salão (`tests/test_validated_hall_baseline.py`) permanece íntegro com hashes idênticos. Zero violações no Ruff. Testes operacionais físicos validados com sucesso pelo operador.
 
+## 2026-12-17 — Versão 1.2.1: Empacotamento e Instalação Automática do Plugin JWL no Instalador
+
+**Retorno:** No PC do Salão usando o instalador `.exe`, o plugin JWL por HWND nunca era instalado porque o instalador não incluía `jwl-capture/` e `install_jwl_plugin()` bloqueava a execução em modo `sys.frozen`.
+
+**Decisão:**
+1. Estender `scripts/ensure-jwl-capture.ps1` com `-PackageOnly` para baixar e validar o pacote `jwl-capture-v1.1` no workflow de release (`.github/workflows/release.yml`), copiando-o para `dist/MeetingAssistant/jwl-capture`;
+2. Adicionar o componente `jwl` ao `packaging/MeetingAssistant.iss` (selecionado na instalação completa) para instalar `meeting-assistant-jwl-capture.dll` no OBS durante o próprio instalador;
+3. Implementar `jwl_bundled_package()`, `jwl_installation_script()` e `install_bundled_jwl()` em `packaged_native.py` e conectá-los a `obs_plugins.install_jwl_plugin()` quando `sys.frozen` estiver ativo, além de expor detalhes de erro do PowerShell em `_source_script()`.
+
+**Evidência:** 1009 testes automatizados aprovados (incluindo novos testes para o fluxo empacotado do plugin JWL e parser PowerShell), Ruff sem violações e validação de sintaxe dos scripts `.ps1` aprovada. Aguardando validação física no PC do Salão após geração do instalador `v1.2.1` pelo GitHub Actions.
+
+
 
 

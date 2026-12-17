@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([string]$ObsDirectory = "$env:ProgramFiles\obs-studio")
+param(
+    [string]$ObsDirectory = "$env:ProgramFiles\obs-studio",
+    [switch]$PackageOnly,
+    [string]$OutputDirectory = ''
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ([Environment]::OSVersion.Version.Build -lt 22000 -or -not [Environment]::Is64BitProcess) {
@@ -13,19 +17,22 @@ foreach ($field in @('zip_sha256','dll_sha256','installer_sha256')) {
 function Test-JwlHash([string]$Path, [string]$Expected) {
     return (Test-Path -LiteralPath $Path) -and ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Expected)
 }
-$obsExe = Join-Path $ObsDirectory 'bin\64bit\obs64.exe'
-if (-not (Test-Path -LiteralPath $obsExe)) {
-    throw "OBS x64 nao encontrado em '$ObsDirectory'. Informe -ObsDirectory no scripts/run.ps1."
-}
-$versionInfo = (Get-Item -LiteralPath $obsExe).VersionInfo
-$version = [version]::new($versionInfo.FileMajorPart, $versionInfo.FileMinorPart, $versionInfo.FileBuildPart, $versionInfo.FilePrivatePart)
-if ($version -lt [version]'31.0.3') {
-    throw 'Atualize o OBS para 31.0.3 ou posterior para capturar JWL por HWND.'
-}
-$target = Join-Path $ObsDirectory 'obs-plugins\64bit\meeting-assistant-jwl-capture.dll'
-if (Test-JwlHash $target $lock.dll_sha256) {
-    Write-Host 'Captura nativa JWL por HWND ja instalada e verificada.'
-    return
+$target = ''
+if (-not $PackageOnly) {
+    $obsExe = Join-Path $ObsDirectory 'bin\64bit\obs64.exe'
+    if (-not (Test-Path -LiteralPath $obsExe)) {
+        throw "OBS x64 nao encontrado em '$ObsDirectory'. Informe -ObsDirectory no scripts/run.ps1."
+    }
+    $versionInfo = (Get-Item -LiteralPath $obsExe).VersionInfo
+    $version = [version]::new($versionInfo.FileMajorPart, $versionInfo.FileMinorPart, $versionInfo.FileBuildPart, $versionInfo.FilePrivatePart)
+    if ($version -lt [version]'31.0.3') {
+        throw 'Atualize o OBS para 31.0.3 ou posterior para capturar JWL por HWND.'
+    }
+    $target = Join-Path $ObsDirectory 'obs-plugins\64bit\meeting-assistant-jwl-capture.dll'
+    if (Test-JwlHash $target $lock.dll_sha256) {
+        Write-Host 'Captura nativa JWL por HWND ja instalada e verificada.'
+        return
+    }
 }
 $cache = Join-Path $repoRoot "build\jwl-capture-cache\$($lock.zip_sha256)"
 $zip = Join-Path $cache 'MeetingAssistant-JWL-HWND-Windows11-x64.zip'
@@ -55,6 +62,16 @@ if ($info.build_id -ne $lock.build_id -or $info.source_revision -ne $lock.source
 }
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -VerifyOnly
 if ($LASTEXITCODE -ne 0) { throw 'JWL package verification failed.' }
+if ($PackageOnly) {
+    if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+        $OutputDirectory = Join-Path $repoRoot 'build\jwl-capture\package'
+    }
+    if (Test-Path -LiteralPath $OutputDirectory) { Remove-Item -LiteralPath $OutputDirectory -Recurse -Force }
+    New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
+    Copy-Item -Path (Join-Path $package '*') -Destination $OutputDirectory -Recurse -Force
+    Write-Host "Pacote JWL verificado preparado em '$OutputDirectory'." -ForegroundColor Green
+    return
+}
 if (Get-Process obs64 -ErrorAction SilentlyContinue) {
     throw 'A DLL JWL esta pronta. Feche o OBS e execute scripts/run.ps1 novamente para instalar. Nenhum processo foi encerrado.'
 }

@@ -41,6 +41,7 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDesc
 Name: "app"; Description: "Aplicativo com Python e bibliotecas incluídos"; Types: full compact custom; Flags: fixed
 Name: "camera"; Description: "Câmera virtual nativa para Windows 11 / WhatsApp"; Types: full
 Name: "bridge"; Description: "Ponte de vídeo do OBS (selecione a pasta do OBS)"; Types: full
+Name: "jwl"; Description: "Plugin de captura JWL por HWND para o OBS (selecione a pasta do OBS)"; Types: full
 
 [Files]
 Source: "{#SourcePath}..\dist\MeetingAssistant\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -81,15 +82,15 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = ObsPage.ID) and not WizardIsComponentSelected('bridge');
+  Result := (PageID = ObsPage.ID) and not (WizardIsComponentSelected('bridge') or WizardIsComponentSelected('jwl'));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = ObsPage.ID) and WizardIsComponentSelected('bridge') then
+  if (CurPageID = ObsPage.ID) and (WizardIsComponentSelected('bridge') or WizardIsComponentSelected('jwl')) then
     if not FileExists(ObsPage.Values[0] + '\bin\64bit\obs64.exe') then begin
-      MsgBox('OBS não encontrado nessa pasta. Selecione a pasta correta ou desmarque a ponte.', mbError, MB_OK);
+      MsgBox('OBS não encontrado nessa pasta. Selecione a pasta correta ou desmarque os plugins do OBS.', mbError, MB_OK);
       Result := False;
     end;
 end;
@@ -124,6 +125,20 @@ begin
     MsgBox('O Windows bloqueou a instalacao de ' + Component + ' (possivel restricao do Smart App Control). O app funcionara normalmente e voce podera tentar instalá-lo depois pelo menu Ajustes.', mbError, MB_OK);
 end;
 
+procedure InstallJwlComponent;
+var
+  ExitCode: Integer;
+  Parameters: String;
+begin
+  Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{app}\jwl-capture\install-jwl-capture.ps1') + '" -ObsDirectory "' + ObsPage.Values[0] + '"';
+  if not ShellExec('runas', ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters,
+    ExpandConstant('{app}\jwl-capture'), SW_SHOW, ewWaitUntilTerminated, ExitCode) then
+    MsgBox('Nao foi possivel executar o instalador do plugin JWL.', mbError, MB_OK);
+  if ExitCode <> 0 then
+    MsgBox('Nao foi possivel instalar o plugin JWL automaticamente (confira OBS 31.0.3+ fechado e permissao de administrador). Voce pode tentar novamente depois em Ajustes -> Instalacao e plugins.', mbError, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ExitCode: Integer;
@@ -138,6 +153,7 @@ begin
     RestartRequired := ExitCode = 3010;
     if WizardIsComponentSelected('camera') then InstallNativeComponent('Camera');
     if WizardIsComponentSelected('bridge') then InstallNativeComponent('Bridge');
+    if WizardIsComponentSelected('jwl') then InstallJwlComponent;
   end;
 end;
 
