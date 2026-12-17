@@ -465,16 +465,40 @@ def generate_elevation_script(
     renames: dict[str, str],
     disables: list[str],
     restart_audiosrv: bool = False,
+    error_log_path: str | None = None,
 ) -> str:
     """Generate self-contained PowerShell script to rename and disable endpoints.
 
     Sets custom friendly name in PKEY_DEVICE_DESCRIPTION ({a45c254e-df1c-4efd-8020-67d146a850e0},2)
     and disables endpoints by setting DeviceState to 0x10000001 (268435457).
+    Uses RegistryRights::SetValue because Windows 11 MMDevices ACLs grant Administrators
+    SetValue+ReadKey (not CreateSubKey/WriteKey), causing Set-ItemProperty to fail.
     Optionally restarts Audiosrv to refresh Windows caches.
     """
     lines = [
         "# Meeting Assistant AV Setup - Elevated Registry Modifications",
         "$ErrorActionPreference = 'Stop'",
+        "function Set-RegistryValueMinimalRights(",
+        "    [string]$SubKey,",
+        "    [string]$Name,",
+        "    $Value,",
+        "    [Microsoft.Win32.RegistryValueKind]$Kind",
+        ") {",
+        "    $reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(",
+        "        $SubKey,",
+        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::Default,",
+        "        [System.Security.AccessControl.RegistryRights]::SetValue",
+        "    )",
+        "    if ($null -ne $reg) {",
+        "        try {",
+        "            $reg.SetValue($Name, $Value, $Kind)",
+        "            return $true",
+        "        } finally {",
+        "            $reg.Close()",
+        "        }",
+        "    }",
+        "    return $false",
+        "}",
         "$successCount = 0",
         "try {",
     ]
@@ -494,12 +518,11 @@ def generate_elevation_script(
             lines.append(f"    $directions = @('{flow_dir}')")
             lines.append(
                 "    foreach ($dir in $directions) {\n"
-                "        $propPath = \"HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+                "        $subProp = \"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
                 "MMDevices\\Audio\\$dir\\$guid\\Properties\"\n"
-                "        if (Test-Path $propPath) {\n"
-                "            Set-ItemProperty -Path $propPath "
-                "-Name '{a45c254e-df1c-4efd-8020-67d146a850e0},2' "
-                "-Value $newName -Type String -Force\n"
+                "        if (Set-RegistryValueMinimalRights $subProp "
+                "'{a45c254e-df1c-4efd-8020-67d146a850e0},2' $newName "
+                "([Microsoft.Win32.RegistryValueKind]::String)) {\n"
                 "            $successCount++\n"
                 "        }\n"
                 "    }"
@@ -518,11 +541,11 @@ def generate_elevation_script(
             lines.append(f"    $directions = @('{flow_dir}')")
             lines.append(
                 "    foreach ($dir in $directions) {\n"
-                "        $devPath = \"HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+                "        $subDev = \"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
                 "MMDevices\\Audio\\$dir\\$guid\"\n"
-                "        if (Test-Path $devPath) {\n"
-                "            Set-ItemProperty -Path $devPath -Name 'DeviceState' "
-                "-Value 268435457 -Type DWord -Force\n"
+                "        if (Set-RegistryValueMinimalRights $subDev "
+                "'DeviceState' 268435457 "
+                "([Microsoft.Win32.RegistryValueKind]::DWord)) {\n"
                 "            $successCount++\n"
                 "        }\n"
                 "    }"
@@ -537,6 +560,12 @@ def generate_elevation_script(
     lines.append('    Write-Output "SUCCESS: $successCount operations completed"')
     lines.append("    exit 0")
     lines.append("} catch {")
+    if error_log_path:
+        escaped_err = str(error_log_path).replace("'", "''")
+        lines.append(
+            f"    Set-Content -LiteralPath '{escaped_err}' "
+            "-Value $_.Exception.Message -Encoding UTF8 -ErrorAction SilentlyContinue"
+        )
     lines.append("    Write-Error $_.Exception.Message")
     lines.append("    exit 1")
     lines.append("}")
@@ -637,14 +666,23 @@ def apply_device_modifications(
         return success, msg
 
     # Non-elevated: generate script and execute with UAC elevation
-    script_content = generate_elevation_script(
-        renames=renames,
-        disables=disables,
-        restart_audiosrv=restart_audiosrv,
-    )
-
     temp_script = None
+    temp_err = None
     try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".err",
+            delete=False,
+            encoding="utf-8",
+        ) as ef:
+            temp_err = ef.name
+
+        script_content = generate_elevation_script(
+            renames=renames,
+            disables=disables,
+            restart_audiosrv=restart_audiosrv,
+            error_log_path=temp_err,
+        )
         with tempfile.NamedTemporaryFile(
             mode="w",
             suffix=".ps1",
@@ -654,10 +692,11 @@ def apply_device_modifications(
             f.write(script_content)
             temp_script = f.name
 
+        escaped_script = temp_script.replace("'", "''")
         # Launch elevated PowerShell using Start-Process -Verb RunAs with -PassThru to capture exit code
         ps_cmd = (
             f"$p = Start-Process powershell.exe -ArgumentList "
-            f"'-NoProfile -ExecutionPolicy Bypass -File \"{temp_script}\"' -Verb RunAs -Wait -PassThru; "
+            f"'-NoProfile -ExecutionPolicy Bypass -File \"{escaped_script}\"' -Verb RunAs -Wait -PassThru; "
             f"if ($p) {{ exit $p.ExitCode }} else {{ exit 1 }}"
         )
         proc = subprocess.run(
@@ -669,6 +708,14 @@ def apply_device_modifications(
 
         if proc.returncode == 0:
             return True, "Modificações de áudio aplicadas com elevação UAC com sucesso."
+        detail = ""
+        if temp_err and os.path.exists(temp_err):
+            with contextlib.suppress(Exception):
+                from pathlib import Path
+
+                detail = Path(temp_err).read_text(encoding="utf-8").strip()
+        if detail:
+            return False, f"Falha ao modificar registro de áudio (código {proc.returncode}): {detail}"
         return False, f"Falha na elevação ou cancelamento pelo usuário (código {proc.returncode})."
 
     except subprocess.TimeoutExpired:
@@ -676,6 +723,7 @@ def apply_device_modifications(
     except Exception as exc:
         return False, f"Erro ao executar script elevado: {exc}"
     finally:
-        if temp_script and os.path.exists(temp_script):
-            with contextlib.suppress(Exception):
-                os.remove(temp_script)
+        for path in (temp_script, temp_err):
+            if path and os.path.exists(path):
+                with contextlib.suppress(Exception):
+                    os.remove(path)

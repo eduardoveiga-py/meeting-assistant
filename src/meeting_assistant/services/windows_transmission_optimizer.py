@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from meeting_assistant.services.windows_core_audio import (
@@ -620,24 +621,61 @@ def check_all_optimizations() -> list[OptimizationStatus]:
     ]
 
 
-def generate_os_optimization_script() -> str:
+def generate_os_optimization_script(error_log_path: str | None = None) -> str:
     """Generate an elevated PowerShell script that applies all HKLM and system settings.
 
     Note: User-scoped settings (HKCU Communications Ducking and HKCU Sound Schemes)
     are applied directly in the logged-in user context by apply_elevated_os_optimizations,
     preventing user settings from polluting the Administrator profile.
+    Uses RegistryRights::SetValue on MMDevices because Windows 11 ACLs grant Administrators
+    SetValue+ReadKey (not CreateSubKey/WriteKey), causing Set-ItemProperty to fail.
     """
+    err_log_stmt = ""
+    if error_log_path:
+        escaped_err = str(error_log_path).replace("'", "''")
+        err_log_stmt = (
+            f"    Set-Content -LiteralPath '{escaped_err}' "
+            "-Value $_.Exception.Message -Encoding UTF8 -ErrorAction SilentlyContinue\n"
+        )
     return (
         "# Meeting Assistant AV Setup - Elevated OS Optimizations Script\n"
         "$ErrorActionPreference = 'Stop'\n"
+        "function Set-RegistryValueMinimalRights(\n"
+        "    [string]$SubKey,\n"
+        "    [string]$Name,\n"
+        "    $Value,\n"
+        "    [Microsoft.Win32.RegistryValueKind]$Kind\n"
+        ") {\n"
+        "    $reg = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(\n"
+        "        $SubKey,\n"
+        "        [Microsoft.Win32.RegistryKeyPermissionCheck]::Default,\n"
+        "        [System.Security.AccessControl.RegistryRights]::SetValue\n"
+        "    )\n"
+        "    if ($null -ne $reg) {\n"
+        "        try {\n"
+        "            $reg.SetValue($Name, $Value, $Kind)\n"
+        "            return $true\n"
+        "        } finally {\n"
+        "            $reg.Close()\n"
+        "        }\n"
+        "    }\n"
+        "    return $false\n"
+        "}\n"
         "try {\n"
         "    # 1. Communications Ducking (UserDuckingPreference) and Sound Schemes are applied in user HKCU\n"
         "\n"
         "    # 2. Disable Windows Startup Sound\n"
-        "    $bootPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+        "    try {\n"
+        "        $bootPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
         "Authentication\\LogonUI\\BootAnimation'\n"
-        "    if (-not (Test-Path $bootPath)) { New-Item -Path $bootPath -Force | Out-Null }\n"
-        "    Set-ItemProperty -Path $bootPath -Name 'DisableStartupSound' -Value 1 -Type DWord -Force\n"
+        "        if (-not (Test-Path $bootPath)) { New-Item -Path $bootPath -Force | Out-Null }\n"
+        "        Set-ItemProperty -Path $bootPath -Name 'DisableStartupSound' -Value 1 -Type DWord -Force\n"
+        "    } catch {\n"
+        "        $bootSub = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+        "Authentication\\LogonUI\\BootAnimation'\n"
+        "        [void](Set-RegistryValueMinimalRights $bootSub 'DisableStartupSound' 1 "
+        "([Microsoft.Win32.RegistryValueKind]::DWord))\n"
+        "    }\n"
         "\n"
         "    # 3. Power Plan AC Timeouts (Monitor & Standby = 0)\n"
         "    powercfg /change monitor-timeout-ac 0\n"
@@ -648,17 +686,18 @@ def generate_os_optimization_script() -> str:
         "        $base = \"HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\$dir\"\n"
         "        if (Test-Path $base) {\n"
         "            Get-ChildItem -Path $base | ForEach-Object {\n"
-        "                $prop = Join-Path $_.PSPath 'Properties'\n"
-        "                if (Test-Path $prop) {\n"
+        "                $subProp = \"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+        "MMDevices\\Audio\\$dir\\$($_.PSChildName)\\Properties\"\n"
+        "                try {\n"
         "                    # Exclusive mode disabled (0)\n"
-        "                    Set-ItemProperty -Path $prop -Name '{b3f8fa53-0004-438e-9003-51a46e139bfc},3' "
-        "-Value 0 -Type DWord -Force\n"
-        "                    Set-ItemProperty -Path $prop -Name '{b3f8fa53-0004-438e-9003-51a46e139bfc},4' "
-        "-Value 0 -Type DWord -Force\n"
+        "                    [void](Set-RegistryValueMinimalRights $subProp "
+        "'{b3f8fa53-0004-438e-9003-51a46e139bfc},3' 0 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
+        "                    [void](Set-RegistryValueMinimalRights $subProp "
+        "'{b3f8fa53-0004-438e-9003-51a46e139bfc},4' 0 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
         "                    # Signal enhancements disabled (1)\n"
-        "                    Set-ItemProperty -Path $prop -Name '{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5' "
-        "-Value 1 -Type DWord -Force\n"
-        "                }\n"
+        "                    [void](Set-RegistryValueMinimalRights $subProp "
+        "'{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5' 1 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
+        "                } catch { }\n"
         "            }\n"
         "        }\n"
         "    }\n"
@@ -666,7 +705,8 @@ def generate_os_optimization_script() -> str:
         "    Write-Output 'SUCCESS: OS Optimizations Applied Successfully'\n"
         "    exit 0\n"
         "} catch {\n"
-        "    Write-Error $_.Exception.Message\n"
+        + err_log_stmt
+        + "    Write-Error $_.Exception.Message\n"
         "    exit 1\n"
         "}\n"
     )
@@ -691,9 +731,18 @@ def apply_elevated_os_optimizations() -> tuple[bool, str]:
         all_ok = all(res.values())
         return all_ok, f"Otimizações aplicadas diretamente: {res}"
 
-    script_content = generate_os_optimization_script()
     temp_script = None
+    temp_err = None
     try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".err",
+            delete=False,
+            encoding="utf-8",
+        ) as ef:
+            temp_err = ef.name
+
+        script_content = generate_os_optimization_script(error_log_path=temp_err)
         with tempfile.NamedTemporaryFile(
             mode="w",
             suffix=".ps1",
@@ -703,9 +752,10 @@ def apply_elevated_os_optimizations() -> tuple[bool, str]:
             f.write(script_content)
             temp_script = f.name
 
+        escaped_script = temp_script.replace("'", "''")
         cmd = (
             f"$p = Start-Process powershell.exe -ArgumentList "
-            f"'-NoProfile -ExecutionPolicy Bypass -File \"{temp_script}\"' -Verb RunAs -Wait -PassThru; "
+            f"'-NoProfile -ExecutionPolicy Bypass -File \"{escaped_script}\"' -Verb RunAs -Wait -PassThru; "
             f"if ($p) {{ exit $p.ExitCode }} else {{ exit 1 }}"
         )
         proc = subprocess.run(
@@ -716,14 +766,21 @@ def apply_elevated_os_optimizations() -> tuple[bool, str]:
         )
         if proc.returncode == 0:
             return True, "Otimizações do Windows 11 aplicadas com elevação UAC com sucesso."
+        detail = ""
+        if temp_err and os.path.exists(temp_err):
+            with contextlib.suppress(Exception):
+                detail = Path(temp_err).read_text(encoding="utf-8").strip()
+        if detail:
+            return False, f"Falha ao aplicar otimizações no registro (código {proc.returncode}): {detail}"
         return False, f"Falha na elevação ou cancelamento pelo usuário (código {proc.returncode})."
 
     except Exception as exc:
         return False, f"Erro ao aplicar otimizações elevadas: {exc}"
     finally:
-        if temp_script and os.path.exists(temp_script):
-            with contextlib.suppress(Exception):
-                os.remove(temp_script)
+        for path in (temp_script, temp_err):
+            if path and os.path.exists(path):
+                with contextlib.suppress(Exception):
+                    os.remove(path)
 
 
 def apply_all_optimizations() -> dict[str, bool]:

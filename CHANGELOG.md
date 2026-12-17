@@ -1,5 +1,10 @@
 # Histórico de alterações
 
+## [1.2.4] — Correção de Escrita `MMDevices` sob UAC no Assistente AV (`INC-042`) — 17/12/2026
+
+- **Correção do Erro `código 1` nas Otimizações de Transmissão e Dispositivos AV:** Substituição de `Set-ItemProperty` por abertura explícita com `[System.Security.AccessControl.RegistryRights]::SetValue` nos scripts PowerShell elevados de `windows_transmission_optimizer.py` e `windows_core_audio.py`, respeitando a ACL `SetValue, ReadKey` das chaves `MMDevices` do Windows 11.
+- **Diagnóstico de Erro Elevado:** Captura da mensagem real de falha do script elevado para diferenciá-la de cancelamento do prompt UAC pelo usuário.
+
 ## [1.2.3] — Correção da Pipeline de Release e Restauração de `update_service` / `MeetingAssistant.iss` — 17/12/2026
 
 - **Desbloqueio do Build Windows Release:** Restauração de `update_service.py` (remoção de erro de sintaxe de string tripla que travava `MeetingAssistant.exe --self-check` em diálogo modal no CI), limpeza de duplicações em `release_check.py`, correção da diretiva `RestartApplications=no` em `packaging/MeetingAssistant.iss` e adição de timeout de 60s no `--self-check` do `release.yml`.

@@ -422,6 +422,15 @@ Remediação completa das fragilidades apontadas em auditoria técnica (F1–F9)
 
 **Evidência:** 1009 testes automatizados aprovados (incluindo novos testes para o fluxo empacotado do plugin JWL e parser PowerShell), Ruff sem violações e validação de sintaxe dos scripts `.ps1` aprovada. Aguardando validação física no PC do Salão após geração do instalador `v1.2.1` pelo GitHub Actions.
 
+## 2026-12-17 — Versão 1.2.4: Correção de ACL `MMDevices` (`código 1`) no Assistente AV
+
+**Retorno:** Operador confirmou funcionamento do instalador `v1.2.3` com o plugin JWL no PC do Salão, mas relatou erro `Falha na elevação ou cancelamento pelo usuário (código 1)` ao aplicar Otimizações de Transmissão no Assistente AV.
+
+**Decisão:** Substituir `Set-ItemProperty` (que exige `KEY_WRITE = SetValue | CreateSubKey` e é negado pela ACL de `MMDevices` no Windows 11 mesmo para `Administradores`) por `[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(..., RegistryRights::SetValue)` em `windows_transmission_optimizer.py` e `windows_core_audio.py`, além de registrar a exceção interna em arquivo temporário para diagnóstico preciso (`INC-042`).
+
+**Evidência:** Causa raiz demonstrada via inspeção direta da ACL de `MMDevices` no Windows 11; suíte de testes do Assistente AV, stress adversarial e Ruff aprovados sem violações.
+
+
 
 
 

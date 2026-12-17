@@ -35,6 +35,7 @@ operador foi coletada novamente nesta tarefa.
 
 | ID | Problema | Situação |
 | --- | --- | --- |
+| INC-042 | Assistente AV falha com "Falha na elevação ou cancelamento pelo usuário (código 1)" ao aplicar otimizações no Windows 11 | Causa demonstrada e corrigida em `v1.2.4`: substituição de `Set-ItemProperty` por `RegistryRights::SetValue` nas chaves `MMDevices`; ensaio físico no PC do Salão pendente. |
 | INC-041 | Estouro de layout em DPI alto (1.5x/2.0x), distorção por offscreen e corrida no timer de operador | Causa demonstrada e corrigida: remoção do offscreen em conftest, restauração do grid canônico de 3 linhas no MainWindow e proteção do timer em testes. 100% dos testes aprovados, baseline protegido íntegro. |
 | INC-040 | Rejeição de Drag & Drop no Windows 11 e Falha de Importação de .jwlplaylist no JW Library | Causa demonstrada e corrigida: 106 testes passando (100%), baseline íntegro |
 | INC-039 | Mídias em Ajustes, Cânticos >151, Vídeos M3, Miniaturas de Vídeo e `.jwlplaylist` | Causa demonstrada e corrigida: 962 testes passando (100%), baseline íntegro |
@@ -74,6 +75,18 @@ operador foi coletada novamente nesta tarefa.
 | INC-027 | Botão Mic Zoom sem ação | Funcionamento confirmado após correção de identidade |
 | INC-028 | Mic Zoom levava cerca de cinco segundos | Otimização implementada; latência real pendente |
 | INC-029 | Windows bloqueava executável sem fornecedor verificado | Distribuição/assinatura pendentes |
+
+## INC-042 — Assistente AV falha com `código 1` ao aplicar otimizações de transmissão no Windows 11
+
+**Relato e contexto.** No PC do Salão (instalador `v1.2.3`), ao clicar para aplicar as otimizações recomendadas na tela de Preparação AV / Otimizações de Transmissão e aceitar o prompt de elevação UAC, o aplicativo exibia `Falha na elevação ou cancelamento pelo usuário (código 1)`.
+
+**Causa demonstrada.** No Windows 11, as chaves `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{Render|Capture}\{GUID}` e `\Properties` pertencem a `NT AUTHORITY\SYSTEM` (`NT SERVICE\TrustedInstaller` com `FullControl`) e concedem a `BUILTIN\Administradores` apenas `SetValue, ReadKey` (sem `CreateSubKey` / `WriteKey`). O cmdlet `Set-ItemProperty` do PowerShell abre a chave via `OpenSubKey(..., writable: true)`, solicitando `KEY_WRITE` (`SetValue | CreateSubKey`), o que lança `SecurityException: Acesso ao Registro solicitado não é permitido` mesmo após elevação UAC, acionando o `catch { exit 1 }` do script elevado.
+
+**Correção aplicada.**
+1. Substituição de `Set-ItemProperty` em `MMDevices` nos scripts gerados por `windows_transmission_optimizer.generate_os_optimization_script()` e `windows_core_audio.generate_elevation_script()` pela função auxiliar `Set-RegistryValueMinimalRights`, que abre a subchave solicitando exclusivamente `[System.Security.AccessControl.RegistryRights]::SetValue` (equivalente ao `winreg.KEY_SET_VALUE` já usado no caminho Python).
+2. Isolamento de exceções por endpoint e captura da mensagem real de erro em arquivo temporário para diferenciar falha interna de registro de cancelamento real do UAC.
+
+**Evidência e limites.** Verificação direta de ACL e `OpenSubKey` no Windows 11 confirmou falha em `OpenSubKey($true)` e sucesso em `OpenSubKey(..., RegistryRights::SetValue)`. Testes de regressão adicionados em `tests/test_av_setup_os.py` e `tests/test_av_setup_audio.py`. Ensaio físico no PC do Salão pendente após atualização para `v1.2.4`.
 
 ## INC-041 — Estouro de layout em DPI alto (1.5x e 2.0x), distorção por offscreen e corrida no timer de operador
 
