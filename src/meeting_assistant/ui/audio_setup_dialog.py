@@ -52,6 +52,8 @@ class AudioSetupDialog(QDialog):
         self._monitor_id = ""
         self._monitor_name = ""
         self._monitor_error = ""
+        self._audio_monitor_installed = None
+        self._auto_activate_after_prepare = False
         self._saved_syncs = dict(settings.audio_sync_offsets_ms)
         self._saved_gains = {name: settings.audio_gains_db.get(name, 0.0) for name in SOURCES}
         self.setWindowTitle("Áudio → Zoom e WhatsApp")
@@ -74,6 +76,13 @@ class AudioSetupDialog(QDialog):
         row.addWidget(self.refresh_button)
         row.addWidget(self.prepare_button)
         body.addLayout(row)
+        self.recommended_button = QPushButton("⭐ Aplicar Padrão Recomendado (Salão)")
+        self.recommended_button.setToolTip(
+            "Seleciona automaticamente Mesa USB, JW Library, Zoom e Cable B com Noise Gate e "
+            "prioridade por executável (2) no OBS, preservando o roteamento."
+        )
+        self.recommended_button.clicked.connect(self.apply_recommended_standard)
+        body.addWidget(self.recommended_button)
 
         self.profile = self.combo()
         self.profile.clear()
@@ -364,6 +373,14 @@ class AudioSetupDialog(QDialog):
         if self._monitor_error:
             blockers.append((self._monitor_error, self.route_summary))
         advanced = self.profile.currentData() == "whatsapp_zoom"
+        if advanced and self._audio_monitor_installed is False:
+            blockers.append(
+                (
+                    "instale o plugin Audio Monitor "
+                    "(Ajustes → Instalação e plugins → Instalar Audio Monitor)",
+                    self.profile,
+                )
+            )
         if advanced and not self.whatsapp_device.currentData():
             message = (
                 "selecione o segundo cabo do WhatsApp"
@@ -418,6 +435,7 @@ class AudioSetupDialog(QDialog):
         for button in (
             self.refresh_button,
             self.prepare_button,
+            self.recommended_button,
             self.mute_button,
             self.close_button,
             self.activate_button,
@@ -467,7 +485,10 @@ class AudioSetupDialog(QDialog):
             + (f"WhatsApp usa a saída de {second}." if advanced else "WhatsApp usa a mesma saída do Zoom.")
         )
         self.second_hint.setText(
-            "Escolha um cabo diferente do monitoramento do OBS."
+            "⚠️ Plugin Audio Monitor não detectado no OBS (feche o OBS e instale em "
+            "Instalação e plugins → Instalar Audio Monitor)."
+            if self._audio_monitor_installed is False
+            else "Escolha um cabo diferente do monitoramento do OBS."
             if self.whatsapp_device.count() > 1
             else "Segundo cabo não encontrado. Instale os dois cabos pela aba Ajuda e atualize a lista."
         )
@@ -552,11 +573,27 @@ class AudioSetupDialog(QDialog):
             if action == "activate":
                 self.settings.audio_profile = result["profile"]
                 self.settings.whatsapp_audio_device = result["whatsapp_device"]
+                self.settings.audio_microphone_id = str(self._request_data.get("microphone") or "")
+                self.settings.audio_applications = {
+                    k: str(v) for k, v in self._request_data.get("applications", {}).items() if v
+                }
+                self.settings.audio_extra_filters = {
+                    name: dict(vals)
+                    for name, vals in self._request_data.get("extra_filters", {}).items()
+                }
                 selected = {MIC, *(app_name(k) for k, v in self._request_data["applications"].items() if v)}
                 for name in selected:
                     self._source_states[name] = {"gain_ready": True, "gain_db": gains.get(name, 0.0)}
                 self._confirmed_selection = self._route_selection()
                 self._saved_filters = self._request_data["extra_filters"]
+            elif action == "gains":
+                self.settings.audio_extra_filters.update(
+                    {
+                        name: dict(vals)
+                        for name, vals in self._data()["extra_filters"].items()
+                        if self._source_states.get(name, {}).get("gain_ready")
+                    }
+                )
             if self.settings_service:
                 try:
                     self.settings_service.save(self.settings)
@@ -566,9 +603,15 @@ class AudioSetupDialog(QDialog):
             self._apply_snapshot(result)
             if action == "prepare":
                 self.route_confirmation.setChecked(False)
+                if self._auto_activate_after_prepare:
+                    self._auto_activate_after_prepare = False
+                    self.apply_recommended_standard()
+                    return
             elif action == "inspect" and self.tabs.currentIndex() == 1:
                 if not any(s.get("gain_ready") for s in self._source_states.values()):
                     self.tabs.setCurrentIndex(0)
+        if not ok and action == "prepare":
+            self._auto_activate_after_prepare = False
         if action in {"prepare", "inspect"}:
             self._pending_selection = None
         self.refresh_enabled()
@@ -583,6 +626,7 @@ class AudioSetupDialog(QDialog):
         self._monitor_id = result.get("monitor", {}).get("monitorDeviceId", "")
         self._monitor_name = result.get("monitor", {}).get("monitorDeviceName", "")
         self._monitor_error = result.get("monitor_error", "")
+        self._audio_monitor_installed = result.get("audio_monitor_installed")
         wanted = (
             prior["whatsapp_device"]
             if prior is not None
@@ -590,20 +634,24 @@ class AudioSetupDialog(QDialog):
         )
         outputs = [x for x in result.get("outputs", []) if x["itemValue"] != self._monitor_id]
         self.populate(self.whatsapp_device, outputs, wanted)
+        obs_mic = result["selected"].get(MIC, {}).get("device_id", "")
+        if obs_mic == "__unconfigured__":
+            obs_mic = ""
+        saved_mic = getattr(self.settings, "audio_microphone_id", "")
         self.populate(
             self.microphone,
             result["microphones"],
-            prior["microphone"]
-            if prior is not None
-            else result["selected"].get(MIC, {}).get("device_id", ""),
+            prior["microphone"] if prior is not None else (obs_mic or saved_mic),
         )
+        saved_apps = getattr(self.settings, "audio_applications", {}) or {}
         for label, combo in self.applications.items():
+            obs_win = result["selected"].get(app_name(label), {}).get("window", "")
             self.populate(
                 combo,
                 result["applications"][label],
                 prior["applications"][label]
                 if prior is not None
-                else result["selected"].get(app_name(label), {}).get("window", ""),
+                else (obs_win or saved_apps.get(label, "")),
                 allow_offline=True,
             )
         for name, state in self._source_states.items():
@@ -690,6 +738,66 @@ class AudioSetupDialog(QDialog):
         self.controller.audio_task_finished.disconnect(self.on_result)
         if hasattr(self.controller, "audio_levels_changed"):
             self.controller.audio_levels_changed.disconnect(self._levels_changed)
+
+    @staticmethod
+    def _pick_combo_index(combo: QComboBox, keywords: tuple[str, ...]) -> int:
+        for kw in keywords:
+            for idx in range(1, combo.count()):
+                if kw in combo.itemText(idx).casefold():
+                    return idx
+        return 1 if combo.count() > 1 else 0
+
+    @staticmethod
+    def _pick_app_window_index(combo: QComboBox) -> int:
+        # Prefer an actual window handle entry (priority 2 still matches executable fallback)
+        for idx in range(1, combo.count()):
+            data = str(combo.itemData(idx) or "")
+            if data and not data.startswith("Qualquer:"):
+                return idx
+        return 1 if combo.count() > 1 else 0
+
+    def apply_recommended_standard(self) -> None:
+        """Select official Salão audio defaults (Mesa + JWL + Zoom -> Cable B) and activate."""
+        if self.busy:
+            return
+        if not self._lists_loaded:
+            self.status.setText("Aguarde a leitura do OBS ou clique em Atualizar lista primeiro.")
+            return
+        if self._needs_prepare:
+            self._auto_activate_after_prepare = True
+            self.request("prepare")
+            return
+
+        if self.microphone.count() > 1:
+            mic_idx = self._pick_combo_index(
+                self.microphone, ("mesa", "usb pnp", "usb audio", "behringer", "codec")
+            )
+            self.microphone.setCurrentIndex(mic_idx)
+
+        if self.whatsapp_device.count() > 1 and self._audio_monitor_installed is not False:
+            wapp_prof = self.profile.findData("whatsapp_zoom")
+            if wapp_prof >= 0:
+                self.profile.setCurrentIndex(wapp_prof)
+            wapp_idx = self._pick_combo_index(
+                self.whatsapp_device, ("wapp", "whatsapp", "cable-b", "cable b")
+            )
+            self.whatsapp_device.setCurrentIndex(wapp_idx)
+            self.applications["Zoom"].setCurrentIndex(self._pick_app_window_index(self.applications["Zoom"]))
+        else:
+            shared_prof = self.profile.findData("shared")
+            if shared_prof >= 0:
+                self.profile.setCurrentIndex(shared_prof)
+
+        self.applications["JW Library"].setCurrentIndex(
+            self._pick_app_window_index(self.applications["JW Library"])
+        )
+        if MIC in self.noise_gates:
+            self.noise_gates[MIC].setChecked(True)
+        if MIC in self.compressors:
+            self.compressors[MIC].setChecked(True)
+        self.route_confirmation.setChecked(True)
+        self.refresh_enabled()
+        self.request("activate")
 
     def reject(self):
         if not self.busy:

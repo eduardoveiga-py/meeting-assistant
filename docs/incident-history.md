@@ -35,6 +35,7 @@ operador foi coletada novamente nesta tarefa.
 
 | ID | Problema | Situação |
 | --- | --- | --- |
+| INC-044 | Dispositivos renomeados com slugs (`v_out_wapp`), erro `svcl`, janela preta oculta do Zoom, mesa aberta em vídeos/cânticos e `"Your microphone is unavailable"` travando Zoom+WhatsApp | Causa demonstrada e corrigida em `v1.2.6`: `ALL_PROJECT_ROLES`, `AudioPolicyConfig`+`IPolicyConfig` nativos, `SysFx=0` em cabos/USB, `_ctl.QueryInterface(IAudioMeterInformation)` e filtro `visible and not cloaked` no Zoom; ensaio físico pendente. |
 | INC-043 | `Zoom → Salão` projeta janela preta do Zoom Workplace (`ZPPTopWndClass`), botão quebra layout e cabos `V-OUT` bloqueiam barras de áudio | Causa demonstrada e corrigida em `v1.2.5`: exclusão de `ZPPTopWndClass` sem view de reunião, preservação de botão icon-only, suporte a `V-OUT`/`V-MIC` e auto-aba `Envio`; ensaio físico pendente. |
 | INC-042 | Assistente AV falha com "Falha na elevação ou cancelamento pelo usuário (código 1)" ao aplicar otimizações no Windows 11 | Causa demonstrada e corrigida em `v1.2.5`: `OpenSubKey` com `ReadWriteSubTree` + `RegistryRights::SetValue` nas chaves `MMDevices`; ensaio físico no PC do Salão pendente. |
 | INC-041 | Estouro de layout em DPI alto (1.5x/2.0x), distorção por offscreen e corrida no timer de operador | Causa demonstrada e corrigida: remoção do offscreen em conftest, restauração do grid canônico de 3 linhas no MainWindow e proteção do timer em testes. 100% dos testes aprovados, baseline protegido íntegro. |
@@ -76,6 +77,22 @@ operador foi coletada novamente nesta tarefa.
 | INC-027 | Botão Mic Zoom sem ação | Funcionamento confirmado após correção de identidade |
 | INC-028 | Mic Zoom levava cerca de cinco segundos | Otimização implementada; latência real pendente |
 | INC-029 | Windows bloqueava executável sem fornecedor verificado | Distribuição/assinatura pendentes |
+
+## INC-044 — Slugs na renomeação AV, falta de `svcl`, janela preta oculta do Zoom, falha de ducking em vídeos/cânticos e bloqueio de microfone Zoom+WhatsApp
+
+**Relato e contexto.** Com capturas de tela da `v1.2.5` no PC do Salão, o operador reportou 5 problemas: (1) dispositivos renomeados para slugs internos (`v_out_wapp`, `mesa_in`, `blackmagic`) e duplicados no relatório; (2) erro na aba R3 por ausência de `svcl/SoundVolumeView`; (3) com a 2ª tela do Zoom desabilitada nas configurações do Zoom, `Zoom → Salão` abria uma janela preta do Zoom em vez de maximizar a janela do operador com suas pinagens; (4) o som da mesa continuava entrando no Zoom durante vídeos e cânticos do JWL apesar da opção ativa; (5) ao abrir Zoom, Meeting Assistant e depois WhatsApp, surgia `"Your microphone is unavailable"`, o WhatsApp bloqueava a escolha de microfone e o áudio do Zoom travava até fechar o WhatsApp.
+
+**Causas demonstradas.**
+1. **Sobrescrita por slugs em `_role_map`**: `map_project_roles()` incluía chaves `ROLE_SLUG_MAP` após `ALL_PROJECT_ROLES`; iterar `self._role_map.items()` sobrescrevia `renames[ep.id]` com o slug e duplicava linhas no relatório.
+2. **`PKEY_DISABLE_SYS_FX = 1` em cabos virtuais/USB + disputa pelo microfone padrão + ausência de `svcl.exe`**: Desativar `SysFx` (`{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5 = 1`) nos drivers WDM do `VB-CABLE` e `USB PnP Sound Device` desliga o conversor de taxa/formato compartilhado do `AudioDG.exe`. Com o `WhatsApp.exe` `UNCONFIGURED` (pois `app_audio_router.py` exigia `svcl.exe` externo), o WhatsApp abria o microfone padrão em formato de voz WebRTC/Comunicações, travando o pino compartilhado com o Zoom.
+3. **`AudioSession` sem `.AudioMeterInformation` no `pycaw 20240210`**: `_PycawSession.get_peak_value()` acessava `self._session.AudioMeterInformation.GetPeakValue()`, gerando `AttributeError` silenciado e retornando `0.0` permanentemente.
+4. **Stub oculto `ZPContentViewWndClass` (`visible=False`)**: Com o modo de dois monitores desligado no Zoom, o `Zoom.exe` mantém um HWND `ZPContentViewWndClass` invisível (`visible=False, controls=False`); como `_find_zoom_window()` não exigia `visible=True`, ele exibia e maximizava esse stub sem renderização em vez da janela visível do operador (`ConfMultiTabContentWndClass`).
+
+**Correção aplicada (`v1.2.6`).**
+1. Uso exclusivo de `ALL_PROJECT_ROLES` na renomeação/relatório, recuperação de slugs em `identify_endpoint_role()` e filtro `ep.is_active` em `check_sample_rates()`.
+2. Preservação/restauração de `PKEY_DISABLE_SYS_FX = 0` nos cabos virtuais e dispositivos USB PnP, roteamento nativo por processo via `combase.dll` (`Windows.Media.Internal.AudioPolicyConfig`, cobrindo `msedgewebview2.exe` filho do WhatsApp) e definição automática de dispositivos padrão seguros via `IPolicyConfig`.
+3. Leitura real de pico via `_ctl.QueryInterface(IAudioMeterInformation)` em `windows_audio.py`, hold de 3,6s em `media_ducking.py` e muting de `wasapi_input_capture` ativos em `obs_audio.py`.
+4. Filtro `(not visible or cloaked) and hwnd != self._zoom_hwnd` e posicionamento antes de `SW_MAXIMIZE` em `zoom_hall_service.py` (registrado em `docs/hall-policy-candidate.json` com `validation: physical_pending`).
 
 ## INC-043 — `Zoom → Salão` projeta tela preta do Zoom Workplace, botão quebra layout e cabos `V-OUT` ocultam barras de áudio
 

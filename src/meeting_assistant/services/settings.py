@@ -47,6 +47,9 @@ class AppSettings:
     window_layouts: dict = field(default_factory=dict)
     audio_profile: str = "shared"
     whatsapp_audio_device: str = ""
+    audio_microphone_id: str = ""
+    audio_applications: dict = field(default_factory=dict)
+    audio_extra_filters: dict = field(default_factory=dict)
     audio_gains_db: dict = field(default_factory=dict)
     audio_sync_offsets_ms: dict = field(default_factory=dict)
     meeting_media_folder: str = ""
@@ -161,6 +164,10 @@ class SettingsService:
                     valid = valid_layout(value)
                 if valid and item.name == "audio_profile":
                     valid = value in {"shared", "whatsapp_zoom"}
+                if valid and item.name == "audio_applications":
+                    valid = all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+                if valid and item.name == "audio_extra_filters":
+                    valid = all(isinstance(k, str) and isinstance(v, dict) for k, v in value.items())
                 if valid and item.name == "audio_gains_db":
                     import math
 

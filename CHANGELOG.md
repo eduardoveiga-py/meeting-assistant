@@ -1,5 +1,13 @@
 # Histórico de alterações
 
+## [1.2.6] — Microfones Zoom+WhatsApp Simultâneos, Roteamento Nativo Sem `svcl`, Nomes AV, Ducking JWL e Janela Operador Zoom (`INC-044`) — 17/12/2026
+
+- **Desbloqueio de Microfones Zoom + WhatsApp (`AudioDG SysFx=0` + `IPolicyConfig` + `AudioPolicyConfig`):** Restauração do mixer/conversor compartilhado (`PKEY_DISABLE_SYS_FX = 0`) nos cabos `VB-Audio` e interfaces `USB PnP`, implementação de roteamento por processo nativo no Windows 11 via `combase.dll` (`Windows.Media.Internal.AudioPolicyConfig`, incluindo filhos `msedgewebview2.exe` do WhatsApp) sem exigir `svcl.exe`, e isolamento automático do Microfone Padrão do Windows fora do `Cable A`.
+- **Correção de Nomes Padronizados e Relatório AV:** Iteração estrita sobre `ALL_PROJECT_ROLES` em `av_setup_dialog.py` (eliminando renomeação acidental para slugs `v_out_wapp`/`mesa_in` e duplicação no relatório), recuperação automática de slugs em `identify_endpoint_role()` e filtro `ep.is_active` em `check_sample_rates()`.
+- **Silenciamento Real da Mesa Durante Vídeos e Cânticos:** Correção de `_PycawSession.get_peak_value()` via `_ctl.QueryInterface(IAudioMeterInformation)` em `windows_audio.py`, hold anti-pausa de 3,6s em `media_ducking.py` (imagens permanecem com microfone aberto) e muting seguro de fontes extras `wasapi_input_capture` em `obs_audio.py`.
+- **`Zoom → Salão` Sem Janela Preta Oculta:** Exclusão de stubs invisíveis/cloaked (`visible=False`) mantidos pelo Zoom quando o modo de dois monitores do Zoom está desativado, projetando na 2ª tela a janela visível do operador maximizada com suas pinagens.
+- **Padrão Oficial de Áudio e Proteção Contra Muting Acidental no OBS:** Novo botão **⭐ Aplicar Padrão Recomendado (Salão)** em `AudioSetupDialog` (configurando Mesa USB, `JW Library`, `Zoom`, `Cable B`, `priority: 2`, `Noise Gate` e `Compressor`), persistência de `audio_microphone_id`, `audio_applications` e `audio_extra_filters` em `AppSettings`, e validação prévia completa antes de `mute_managed()` em `obs_audio.activate()`.
+
 ## [1.2.5] — Correção `ReadWriteSubTree` no Assistente AV, Cabos `V-OUT`, `Zoom → Salão` e Layout — 17/12/2026
 
 - **Escrita no Registro `MMDevices` (`INC-042`):** Correção do segundo argumento de `OpenSubKey` para `[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree` em `windows_transmission_optimizer.py` e `windows_core_audio.py`, eliminando a exceção `.NET` `"Não é possível gravar na chave do Registro"` e aplicando efetivamente todas as otimizações e renomeações de dispositivos.

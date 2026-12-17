@@ -198,6 +198,11 @@ def identify_endpoint_role(endpoint: AudioEndpoint) -> str | None:
     friendly = endpoint.friendly_name.casefold()
     combined = f"{intf} {desc} {friendly}"
 
+    # Recover devices previously renamed to internal slug keys (e.g. 'v_out_wapp', 'mesa_in')
+    for slug, official_role in ROLE_SLUG_MAP.items():
+        if desc.strip() == slug or friendly.startswith(f"{slug} (") or friendly.strip() == slug:
+            return official_role
+
     # 1. Virtual Cable A (Zoom)
     if "virtual cable a" in intf or "cable-a" in combined or "virtual cable a" in combined:
         return ROLE_V_OUT_ZOOM if endpoint.flow == "eRender" else ROLE_V_MIC_ZOOM
@@ -556,6 +561,42 @@ def generate_elevation_script(
         lines.append("    # --- Restart Windows Audio Service ---")
         lines.append("    Restart-Service Audiosrv -Force")
         lines.append("")
+
+    # Always ensure virtual cables & USB PnP endpoints keep AudioDG shared SysFx=0
+    lines.append("    # --- Preserve AudioDG Shared Format Converter on Virtual/USB Endpoints ---")
+    lines.append("    foreach ($dir in @('Render', 'Capture')) {")
+    lines.append(
+        '        $base = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\$dir"'
+    )
+    lines.append("        if (Test-Path $base) {")
+    lines.append("            Get-ChildItem -Path $base -ErrorAction SilentlyContinue | ForEach-Object {")
+    lines.append('                $propKey = Join-Path $_.PSPath "Properties"')
+    lines.append("                if (Test-Path $propKey) {")
+    lines.append(
+        '                    $p = Get-ItemProperty -LiteralPath $propKey -ErrorAction SilentlyContinue'
+    )
+    lines.append("                    $intf = [string]$p.'{b3f8fa53-0004-438e-9003-51a46e139bfc},6'")
+    lines.append("                    $dsc  = [string]$p.'{a45c254e-df1c-4efd-8020-67d146a850e0},2'")
+    lines.append(
+        '                    $rx = "vb-audio|virtual cable|cable|v-out|v-mic|v_out|v_mic|usb pnp|usb audio"'
+    )
+    lines.append('                    if ("$intf $dsc" -match $rx) {')
+    lines.append(
+        '                        $subP = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\'
+        'MMDevices\\Audio\\$dir\\$($_.PSChildName)\\Properties"'
+    )
+    lines.append(
+        "                        $kKind = [Microsoft.Win32.RegistryValueKind]::DWord"
+    )
+    lines.append(
+        "                        [void](Set-RegistryValueMinimalRights $subP "
+        "'{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5' 0 $kKind)"
+    )
+    lines.append("                    }")
+    lines.append("                }")
+    lines.append("            }")
+    lines.append("        }")
+    lines.append("    }")
 
     lines.append('    Write-Output "SUCCESS: $successCount operations completed"')
     lines.append("    exit 0")

@@ -15,14 +15,15 @@ class JWLMediaDuckingService(QObject):
         self.settings_provider = settings_provider
         self._is_ducking = False
         self._silent_ticks = 0
-        self._ducking_threshold = 0.001
-        self._hold_ticks = 10  # 1.0 seconds (10 * 100ms)
+        self._ducking_threshold = 0.002
+        self._poll_ms = 200
+        self._hold_ticks = 18  # 3.6 seconds hold prevents mic reopening between song stanzas/pauses
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._check_peak)
 
     def start(self):
-        self._timer.start(100)
+        self._timer.start(self._poll_ms)
 
     def stop(self):
         self._timer.stop()
@@ -33,6 +34,10 @@ class JWLMediaDuckingService(QObject):
     def _check_peak(self):
         try:
             if not self.settings_provider().auto_mute_mic_for_jwl_media:
+                if self._is_ducking:
+                    self._is_ducking = False
+                    self._silent_ticks = 0
+                    self.ducking_ended.emit()
                 return
             peak = 0.0
             for session in self.provider.sessions():

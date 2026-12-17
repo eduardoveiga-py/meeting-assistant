@@ -26,6 +26,7 @@ def setup_windows(monkeypatch, rows):
         GetWindowRect=lambda hwnd: (0, 0, 1280, 720),
     )
     monkeypatch.setattr(module, "win32gui", gui)
+    monkeypatch.setattr(module.JwlFastWindowGuard, "_cloak_state", lambda hwnd: rows[hwnd].get("cloaked", 0))
     monkeypatch.setattr(
         module,
         "win32process",
@@ -71,11 +72,14 @@ def test_ambiguous_windows_are_reported_not_guessed(monkeypatch):
     assert records[-1]["result"] == "ambiguous"
 
 
-def test_hidden_secondary_can_be_reused_after_returning_to_jwl(monkeypatch):
-    service, _ = setup_windows(monkeypatch, {1: {"controls": True}, 2: {"visible": False}})
-    # A fresh app instance must recover the window hidden by the previous one.
+def test_cloaked_disabled_secondary_ignored_in_favor_of_visible_operator_window(monkeypatch):
+    service, _ = setup_windows(monkeypatch, {1: {"controls": True}, 2: {"visible": False, "cloaked": 1}})
+    # Cloaked unrendered Zoom stub (hwnd 2) must be ignored in fresh discovery in favor of hwnd 1.
     assert service._zoom_hwnd == 0
-    assert service._find_zoom_window().hwnd == 2
+    assert service._find_zoom_window().hwnd == 1
+    # Uncloaked hidden secondary window (e.g. hidden by prior instance) remains recoverable.
+    service2, _ = setup_windows(monkeypatch, {1: {"controls": True}, 2: {"visible": False, "cloaked": 0}})
+    assert service2._find_zoom_window().hwnd == 2
 
 
 def test_cached_handle_revalidated_against_process_and_controls(monkeypatch):

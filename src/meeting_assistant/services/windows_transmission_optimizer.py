@@ -386,15 +386,40 @@ def apply_exclusive_mode() -> bool:
     return success
 
 
+def _needs_shared_sysfx(interface_name: str, desc: str = "") -> bool:
+    """Virtual cables and USB class audio drivers require Windows AudioDG shared SysFx=0.
+
+    Setting PKEY_AudioEndpoint_Disable_SysFx=1 on VB-CABLE or generic USB PnP Sound Device
+    disables Windows AudioDG's shared-mode format/sample-rate converter, causing UWP/WebRTC
+    call apps (WhatsApp) to fail with 'Your microphone is unavailable' and locking Zoom's stream.
+    """
+    combined = f"{interface_name} {desc}".casefold()
+    return any(
+        token in combined
+        for token in (
+            "vb-audio",
+            "virtual cable",
+            "cable",
+            "v-out",
+            "v-mic",
+            "v_out",
+            "v_mic",
+            "usb pnp",
+            "usb audio",
+        )
+    )
+
+
 def check_signal_enhancements() -> OptimizationStatus:
-    """Check if Audio Signal Enhancements (APO) are disabled across endpoints."""
+    """Check if Audio Signal Enhancements (APO) are properly configured across endpoints."""
     if sys.platform != "win32":
         return OptimizationStatus("Aprimoramentos de Sinal de Áudio", None, True, 1, "")
 
     import winreg
 
     total_checked = 0
-    disabled_count = 0
+    optimal_count = 0
+    desc_pkey = "{a45c254e-df1c-4efd-8020-67d146a850e0},2"
 
     for direction in ("Render", "Capture"):
         path = rf"{REG_MMDEVICES_PATH}\{direction}"
@@ -408,26 +433,32 @@ def check_signal_enhancements() -> OptimizationStatus:
                         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, prop_path) as pk:
                             num_vals = winreg.QueryInfoKey(pk)[1]
                             vals = dict(winreg.EnumValue(pk, j)[:2] for j in range(num_vals))
-                            if PKEY_DEVICE_INTERFACE_NAME.casefold() in {k.casefold() for k in vals}:
+                            vals_ci = {k.casefold(): v for k, v in vals.items()}
+                            if PKEY_DEVICE_INTERFACE_NAME.casefold() in vals_ci:
                                 total_checked += 1
+                                intf = str(vals_ci.get(PKEY_DEVICE_INTERFACE_NAME.casefold(), ""))
+                                desc_val = str(vals_ci.get(desc_pkey.casefold(), ""))
                                 fx = vals.get(PKEY_DISABLE_SYS_FX)
-                                if fx == 1:
-                                    disabled_count += 1
+                                if _needs_shared_sysfx(intf, desc_val):
+                                    if fx in (0, None):
+                                        optimal_count += 1
+                                elif fx == 1:
+                                    optimal_count += 1
                     except Exception:
                         pass
         except Exception:
             pass
 
-    is_optimal = total_checked > 0 and disabled_count == total_checked
+    is_optimal = total_checked > 0 and optimal_count == total_checked
     current_display = (
         "Desativado em todos"
         if is_optimal
-        else f"Desativado em {disabled_count} de {total_checked} dispositivo(s)"
+        else f"Otimizado em {optimal_count} de {total_checked} dispositivo(s)"
     )
 
     desc = (
-        "Desativa cancelamentos de ruído e equalizações artificiais do Windows "
-        "para garantir fidelidade às músicas e vozes do Salão."
+        "Desativa equalizações artificiais em placas físicas preservando o mixer compartilhado "
+        "do Windows nos cabos virtuais e interfaces USB para Zoom e WhatsApp simultâneos."
     )
     return OptimizationStatus(
         name="Aprimoramentos de Sinal de Áudio",
@@ -439,13 +470,14 @@ def check_signal_enhancements() -> OptimizationStatus:
 
 
 def apply_signal_enhancements() -> bool:
-    """Disable Audio Signal Enhancements (set Disable_SysFx=1) across endpoints."""
+    """Configure Audio Signal Enhancements across endpoints (0 for virtual/USB, 1 for physical OEM)."""
     if sys.platform != "win32":
         return False
 
     import winreg
 
     success = True
+    desc_pkey = "{a45c254e-df1c-4efd-8020-67d146a850e0},2"
     for direction in ("Render", "Capture"):
         path = rf"{REG_MMDEVICES_PATH}\{direction}"
         try:
@@ -454,11 +486,25 @@ def apply_signal_enhancements() -> bool:
                 for i in range(num_subkeys):
                     guid = winreg.EnumKey(k, i)
                     prop_path = rf"{path}\{guid}\Properties"
+                    target_fx = 1
+                    try:
+                        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, prop_path) as rk:
+                            num_vals = winreg.QueryInfoKey(rk)[1]
+                            vals_ci = {
+                                winreg.EnumValue(rk, j)[0].casefold(): winreg.EnumValue(rk, j)[1]
+                                for j in range(num_vals)
+                            }
+                            intf = str(vals_ci.get(PKEY_DEVICE_INTERFACE_NAME.casefold(), ""))
+                            desc_val = str(vals_ci.get(desc_pkey.casefold(), ""))
+                            if _needs_shared_sysfx(intf, desc_val):
+                                target_fx = 0
+                    except Exception:
+                        pass
                     try:
                         with winreg.OpenKey(
                             winreg.HKEY_LOCAL_MACHINE, prop_path, 0, winreg.KEY_SET_VALUE
                         ) as pk:
-                            winreg.SetValueEx(pk, PKEY_DISABLE_SYS_FX, 0, winreg.REG_DWORD, 1)
+                            winreg.SetValueEx(pk, PKEY_DISABLE_SYS_FX, 0, winreg.REG_DWORD, target_fx)
                     except Exception:
                         success = False
         except Exception:
@@ -478,7 +524,9 @@ def check_sample_rates() -> OptimizationStatus:
     discrepancies: list[str] = []
 
     for ep in endpoints:
-        # Check active and relevant virtual/physical devices
+        # Check only active devices so disabled onboard/HDMI endpoints do not trigger false warnings
+        if not ep.is_active:
+            continue
         if ep.sample_rate_hz != 48000:
             discrepancies.append(f"{ep.desc} ({ep.sample_rate_hz} Hz)")
 
@@ -681,22 +729,33 @@ def generate_os_optimization_script(error_log_path: str | None = None) -> str:
         "    powercfg /change monitor-timeout-ac 0\n"
         "    powercfg /change standby-timeout-ac 0\n"
         "\n"
-        "    # 4. Disable Exclusive Mode and Signal Enhancements across MMDevices\n"
+        "    # 4. Disable Exclusive Mode and configure Signal Enhancements across MMDevices\n"
         "    foreach ($dir in @('Render', 'Capture')) {\n"
         "        $base = \"HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\$dir\"\n"
         "        if (Test-Path $base) {\n"
         "            Get-ChildItem -Path $base | ForEach-Object {\n"
         "                $subProp = \"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
         "MMDevices\\Audio\\$dir\\$($_.PSChildName)\\Properties\"\n"
+        "                $propKey = Join-Path $_.PSPath 'Properties'\n"
         "                try {\n"
         "                    # Exclusive mode disabled (0)\n"
         "                    [void](Set-RegistryValueMinimalRights $subProp "
         "'{b3f8fa53-0004-438e-9003-51a46e139bfc},3' 0 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
         "                    [void](Set-RegistryValueMinimalRights $subProp "
         "'{b3f8fa53-0004-438e-9003-51a46e139bfc},4' 0 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
-        "                    # Signal enhancements disabled (1)\n"
+        "                    # AudioDG SysFx=0 on virtual/USB; 1 on OEM\n"
+        "                    $fxVal = 1\n"
+        "                    if (Test-Path $propKey) {\n"
+        "                        $p = Get-ItemProperty -LiteralPath $propKey -ErrorAction SilentlyContinue\n"
+        "                        $intf = [string]$p.'{b3f8fa53-0004-438e-9003-51a46e139bfc},6'\n"
+        "                        $dsc  = [string]$p.'{a45c254e-df1c-4efd-8020-67d146a850e0},2'\n"
+        "                        if (\"$intf $dsc\" -match "
+        "'vb-audio|virtual cable|cable|v-out|v-mic|v_out|v_mic|usb pnp|usb audio') {\n"
+        "                            $fxVal = 0\n"
+        "                        }\n"
+        "                    }\n"
         "                    [void](Set-RegistryValueMinimalRights $subProp "
-        "'{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5' 1 ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
+        "'{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5' $fxVal ([Microsoft.Win32.RegistryValueKind]::DWord))\n"
         "                } catch { }\n"
         "            }\n"
         "        }\n"

@@ -32,6 +32,252 @@ DEFAULT_WHATSAPP_RENDER_NAME = "Mesa de Som (Retorno P2)"
 POLICY_CONFIG_REG_PATH = (
     r"Software\Microsoft\Internet Explorer\LowRegistry\Audio\PolicyConfig\PropertyStore"
 )
+DEVINTERFACE_AUDIO_RENDER = "{e6327cad-dcec-4949-ae8a-991e976a79d2}"
+DEVINTERFACE_AUDIO_CAPTURE = "{2eef81be-33fa-4800-9670-1cd474972c3f}"
+CLSID_POLICY_CONFIG = "{870af99c-171d-4f9e-af0d-e63df40c2bc9}"
+IID_IPOLICY_CONFIG = "{f8679f50-850a-41cf-9c72-430f290290c8}"
+IID_AUDIO_POLICY_CONFIG_FACTORY = "{ab3d4648-e242-459f-b02f-541c70306324}"
+
+
+def set_windows_default_endpoint(endpoint_id: str, roles: tuple[int, ...] = (0, 1, 2)) -> bool:
+    """Set Windows system default audio endpoint via native IPolicyConfig COM interface."""
+    if sys.platform != "win32" or not endpoint_id or "{0.0." not in endpoint_id:
+        return False
+
+    com_init = False
+    try:
+        import ctypes
+
+        import comtypes
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        com_init = True
+
+        unk = comtypes.CoCreateInstance(
+            comtypes.GUID(CLSID_POLICY_CONFIG),
+            interface=comtypes.IUnknown,
+            clsctx=comtypes.CLSCTX_ALL,
+        )
+        ptr = unk.QueryInterface(comtypes.IUnknown, comtypes.GUID(IID_IPOLICY_CONFIG))
+        raw_ptr = ctypes.cast(ptr, ctypes.c_void_p)
+        vtbl = ctypes.cast(
+            ctypes.cast(raw_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+            ctypes.POINTER(ctypes.c_void_p),
+        )
+        # Slot 13 on IPolicyConfig is SetDefaultEndpoint(PCWSTR wszDeviceId, ERole role)
+        set_default_fn = ctypes.WINFUNCTYPE(
+            ctypes.c_long, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int
+        )(vtbl[13])
+        ok = True
+        for role in roles:
+            hr = set_default_fn(raw_ptr, endpoint_id, int(role))
+            if hr != 0:
+                ok = False
+        return ok
+    except Exception as exc:
+        logger.debug("IPolicyConfig SetDefaultEndpoint failed for %s: %s", endpoint_id, exc)
+        return False
+    finally:
+        if com_init:
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+
+def find_app_audio_pids(app_name: str, *, include_sessions: bool = True) -> list[int]:
+    """Find running process IDs (including WebView2 audio children for WhatsApp)."""
+    pids: set[int] = set()
+    target = app_name.casefold()
+    is_zoom = "zoom" in target
+    is_wapp = "whatsapp" in target or "wapp" in target
+
+    try:
+        import psutil
+
+        wapp_parent_pids: set[int] = set()
+        all_procs = []
+        for proc in psutil.process_iter(["pid", "name", "ppid", "exe"]):
+            try:
+                info = proc.info
+                pname = (info.get("name") or "").casefold()
+                pexe = (info.get("exe") or "").casefold()
+                pid = int(info["pid"])
+                all_procs.append((pid, pname, int(info.get("ppid") or 0), pexe))
+                if is_zoom and pname in {"zoom.exe", "cpthost.exe"}:
+                    pids.add(pid)
+                elif is_wapp and ("whatsapp" in pname or "whatsapp" in pexe):
+                    pids.add(pid)
+                    wapp_parent_pids.add(pid)
+            except (psutil.Error, OSError, ValueError, TypeError):
+                continue
+
+        if is_wapp and wapp_parent_pids:
+            # Include WebView2 child processes spawned by WhatsApp Desktop
+            for pid, pname, ppid, _pexe in all_procs:
+                if ppid in wapp_parent_pids and pname in {"msedgewebview2.exe", "whatsapp.exe"}:
+                    pids.add(pid)
+    except Exception as exc:
+        logger.debug("Process scan failed for %s: %s", app_name, exc)
+
+    if include_sessions:
+        for sess in get_active_sessions_for_app(app_name):
+            spid = sess.get("pid")
+            if isinstance(spid, int) and spid > 0:
+                pids.add(spid)
+
+    return sorted(pids)
+
+
+def set_app_endpoint_winrt(
+    pids: list[int],
+    render_id: str | None = None,
+    capture_id: str | None = None,
+) -> tuple[bool, str]:
+    """Bind per-process audio endpoints natively via Windows.Media.Internal.AudioPolicyConfig."""
+    if sys.platform != "win32" or not pids:
+        return False, "Processo não está em execução."
+
+    valid_render = render_id if render_id and "{0.0." in str(render_id) else None
+    valid_capture = capture_id if capture_id and "{0.0." in str(capture_id) else None
+    if not valid_render and not valid_capture:
+        return False, "IDs MMDevice inválidos para roteamento WinRT."
+
+    import ctypes
+
+    import comtypes
+
+    combase = ctypes.WinDLL("combase.dll")
+    combase.RoInitialize(1)
+
+    cls_hstr = ctypes.c_void_p()
+    factory_ptr = ctypes.c_void_p()
+    cls_name = "Windows.Media.Internal.AudioPolicyConfig"
+    applied = 0
+    try:
+        hr = combase.WindowsCreateString(cls_name, len(cls_name), ctypes.byref(cls_hstr))
+        if hr != 0:
+            return False, f"WindowsCreateString falhou ({hex(hr & 0xFFFFFFFF)})."
+
+        iid = comtypes.GUID(IID_AUDIO_POLICY_CONFIG_FACTORY)
+        hr = combase.RoGetActivationFactory(cls_hstr, ctypes.byref(iid), ctypes.byref(factory_ptr))
+        if hr != 0 or not factory_ptr.value:
+            return False, f"RoGetActivationFactory falhou ({hex(hr & 0xFFFFFFFF)})."
+
+        vtbl = ctypes.cast(
+            ctypes.cast(factory_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+            ctypes.POINTER(ctypes.c_void_p),
+        )
+        # Slot 25: SetPersistedDefaultAudioEndpoint(uint32 pid, EDataFlow flow, ERole role, HSTRING devId)
+        set_fn = ctypes.WINFUNCTYPE(
+            ctypes.c_long,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_void_p,
+        )(vtbl[25])
+
+        targets: list[tuple[int, str]] = []
+        if valid_render:
+            swd_r = rf"\\?\SWD#MMDEVAPI#{valid_render}#{DEVINTERFACE_AUDIO_RENDER}"
+            targets.append((0, swd_r))
+        if valid_capture:
+            swd_c = rf"\\?\SWD#MMDEVAPI#{valid_capture}#{DEVINTERFACE_AUDIO_CAPTURE}"
+            targets.append((1, swd_c))
+
+        for pid in pids:
+            pid_ok = False
+            for flow, swd in targets:
+                dev_hstr = ctypes.c_void_p()
+                try:
+                    if combase.WindowsCreateString(swd, len(swd), ctypes.byref(dev_hstr)) == 0:
+                        for role in (0, 1, 2):
+                            if set_fn(factory_ptr, int(pid), flow, role, dev_hstr) == 0:
+                                pid_ok = True
+                finally:
+                    if dev_hstr.value:
+                        combase.WindowsDeleteString(dev_hstr)
+            if pid_ok:
+                applied += 1
+
+        if applied > 0:
+            return True, f"Roteamento nativo Windows 11 configurado com sucesso ({applied} processo(s))."
+        return False, "AudioPolicyConfig não aceitou nenhum processo alvo."
+    except Exception as exc:
+        return False, f"Falha no roteamento WinRT AudioPolicyConfig: {exc}"
+    finally:
+        if cls_hstr.value:
+            combase.WindowsDeleteString(cls_hstr)
+        if factory_ptr.value:
+            try:
+                vtbl = ctypes.cast(
+                    ctypes.cast(factory_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+                    ctypes.POINTER(ctypes.c_void_p),
+                )
+                release_fn = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtbl[2])
+                release_fn(factory_ptr)
+            except Exception:
+                pass
+
+
+def ensure_safe_windows_defaults_and_routes() -> dict[str, Any]:
+    """Ensure Windows default mic is never Cable A (Zoom) and bind running Zoom/WhatsApp PIDs."""
+    summary: dict[str, Any] = {"defaults_updated": False, "zoom_routed": False, "whatsapp_routed": False}
+    if sys.platform != "win32":
+        return summary
+
+    try:
+        from meeting_assistant.services.windows_core_audio import (
+            ROLE_MESA_IN,
+            ROLE_MESA_OUT_P2,
+            ROLE_V_MIC_WAPP,
+            ROLE_V_MIC_ZOOM,
+            enumerate_endpoints,
+            map_project_roles,
+        )
+
+        eps = enumerate_endpoints()
+        roles = map_project_roles(eps)
+        mesa_out = roles.get(ROLE_MESA_OUT_P2)
+        mesa_in = roles.get(ROLE_MESA_IN)
+        zoom_mic = roles.get(ROLE_V_MIC_ZOOM)
+        wapp_mic = roles.get(ROLE_V_MIC_WAPP)
+
+        # Keep Windows Default Playback on Mesa P2 and Default Mic on Mesa USB (never Cable A!)
+        if mesa_out and mesa_out.is_active:
+            if set_windows_default_endpoint(mesa_out.id):
+                summary["defaults_updated"] = True
+        if mesa_in and mesa_in.is_active:
+            if set_windows_default_endpoint(mesa_in.id):
+                summary["defaults_updated"] = True
+
+        # Bind running Zoom processes -> Cable A Output (V-MIC Zoom) + Mesa P2
+        zoom_pids = find_app_audio_pids(ZOOM_APP)
+        if zoom_pids and (zoom_mic or mesa_out):
+            ok_z, _ = set_app_endpoint_winrt(
+                zoom_pids,
+                render_id=mesa_out.id if mesa_out else None,
+                capture_id=zoom_mic.id if zoom_mic else None,
+            )
+            summary["zoom_routed"] = ok_z
+
+        # Bind running WhatsApp processes -> Cable B Output (V-MIC Wapp) + Mesa P2
+        wapp_pids = find_app_audio_pids(WHATSAPP_APP)
+        if wapp_pids and (wapp_mic or mesa_out):
+            ok_w, _ = set_app_endpoint_winrt(
+                wapp_pids,
+                render_id=mesa_out.id if mesa_out else None,
+                capture_id=wapp_mic.id if wapp_mic else None,
+            )
+            summary["whatsapp_routed"] = ok_w
+    except Exception as exc:
+        logger.debug("Auto audio isolation skipped: %s", exc)
+
+    return summary
 
 
 @dataclass
@@ -168,19 +414,45 @@ def get_active_sessions_for_app(app_target: str) -> list[dict[str, Any]]:
         return []
 
     target_norm = app_target.casefold().replace(".exe", "")
+    target_pids = set(find_app_audio_pids(app_target, include_sessions=False))
     matches = []
+    seen_keys: set[tuple[Any, str, str]] = set()
     try:
-        sessions = AudioUtilities.GetAllSessions()
+        sessions = None
+        if callable(getattr(AudioUtilities, "GetDeviceEnumerator", None)):
+            try:
+                enum_obj = AudioUtilities.GetDeviceEnumerator()
+                if isinstance(enum_obj.EnumAudioEndpoints(0, 1).GetCount(), int):
+                    from pycaw.pycaw import (
+                        AudioSession,
+                        IAudioSessionControl2,
+                        IAudioSessionManager2,
+                    )
+
+                    from meeting_assistant.services.windows_audio import _iter_active_render_sessions
+
+                    sessions = _iter_active_render_sessions(
+                        AudioUtilities, IAudioSessionManager2, IAudioSessionControl2, AudioSession
+                    )
+            except Exception:
+                sessions = None
+        if sessions is None:
+            sessions = AudioUtilities.GetAllSessions()
+
         for s in sessions:
             proc = getattr(s, "Process", None)
             proc_name = getattr(proc, "name", lambda: "")() if proc else ""
             disp_name = getattr(s, "DisplayName", "") or ""
             ident = getattr(s, "Identifier", "") or ""
+            pid = getattr(proc, "pid", None) if proc else None
 
             haystack = f"{proc_name} {disp_name} {ident}".casefold()
-            if target_norm in haystack:
+            if target_norm in haystack or (isinstance(pid, int) and pid in target_pids):
+                dedup = (pid, ident, disp_name)
+                if dedup in seen_keys:
+                    continue
+                seen_keys.add(dedup)
                 state = getattr(s, "State", 0)
-                pid = getattr(proc, "pid", None) if proc else None
                 muted = False
                 vol = 1.0
                 try:
@@ -317,6 +589,23 @@ def configure_app_route(
             msg = f"Roteamento parcial de {app_name}: " + ", ".join(successes) + ". " + "; ".join(errors)
             return False, msg
         return False, f"Falha na configuração CLI para {app_name}: " + "; ".join(errors)
+
+    # Tier 1B: Native Windows 11 COM/WinRT AudioPolicyConfig (no external svcl.exe required)
+    has_mmdevice_id = "{0.0." in str(render_id or "") or "{0.0." in str(capture_id or "")
+    if sys.platform == "win32" and has_mmdevice_id:
+        ensure_safe_windows_defaults_and_routes()
+        pids = find_app_audio_pids(app_name)
+        if pids:
+            ok_native, native_msg = set_app_endpoint_winrt(pids, render_id=render_id, capture_id=capture_id)
+            if ok_native:
+                return True, f"Roteamento de {app_name} configurado com sucesso: {native_msg}"
+        else:
+            return (
+                False,
+                f"Abra o {app_name} primeiro (e inicie um teste rápido de áudio/chamada nele) "
+                f"para que o Windows permita gravar a rota automática sem precisar do svcl/SoundVolumeView, "
+                f"ou use o painel 'ms-settings:apps-volume'.",
+            )
 
     # Tier 1 CLI not available: Fallback to Tier 2 guidance
     msg = (

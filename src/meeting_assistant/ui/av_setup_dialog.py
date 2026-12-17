@@ -51,6 +51,7 @@ from meeting_assistant.services.obs_av_provisioner import (
     provision_obs_av,
 )
 from meeting_assistant.services.windows_core_audio import (
+    ALL_PROJECT_ROLES,
     ROLE_BLACKMAGIC,
     ROLE_MESA_OUT_P2,
     ROLE_V_MIC_WAPP,
@@ -734,9 +735,10 @@ class AVSetupDialog(QDialog):
 
         active_count = sum(1 for ep in eps if ep.is_active)
         rate_48k_count = sum(1 for ep in eps if ep.sample_rate_hz == 48000)
+        official_count = sum(1 for r in ALL_PROJECT_ROLES if r in roles)
         self.audio_summary_label.setText(
             f"Total: {len(eps)} dispositivos | Ativos: {active_count} | 48 kHz: {rate_48k_count} | "
-            f"Papéis Identificados: {len(roles)}/{len(map_project_roles([])) if not roles else len(roles)}"
+            f"Papéis Identificados: {official_count}/{len(ALL_PROJECT_ROLES)}"
         )
 
         # Populate combo in OBS tab
@@ -988,7 +990,10 @@ class AVSetupDialog(QDialog):
             "",
             f"1. DISPOSITIVOS DE ÁUDIO ({len(data['endpoints'])} detectados):",
         ]
-        for role_name, ep in roles.items():
+        for role_name in ALL_PROJECT_ROLES:
+            ep = roles.get(role_name)
+            if not ep:
+                continue
             st_text = "Ativo" if ep.is_active else "Desativado"
             lines.append(f"   • [{role_name}]: {ep.friendly_name} ({ep.sample_rate_hz} Hz, {st_text})")
 
@@ -1058,10 +1063,15 @@ class AVSetupDialog(QDialog):
         return reply == QMessageBox.StandardButton.Yes
 
     def _on_rename_devices_clicked(self, blocking: bool = False) -> None:
-        """Trigger device renaming script generation and UAC execution."""
+        """Trigger device renaming script generation and UAC execution.
+
+        Iterates exclusively over official human-readable ALL_PROJECT_ROLES so slug
+        aliases (e.g. 'v_out_wapp', 'mesa_in') never overwrite the official device names.
+        """
         renames: dict[str, str] = {}
-        for role_name, ep in self._role_map.items():
-            if ep.friendly_name != role_name:
+        for role_name in ALL_PROJECT_ROLES:
+            ep = self._role_map.get(role_name)
+            if ep and ep.desc != role_name and ep.friendly_name != role_name:
                 renames[ep.id] = role_name
 
         disables: list[str] = []

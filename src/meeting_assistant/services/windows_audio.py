@@ -59,18 +59,32 @@ class _PycawSession:
         self.key = "|".join((str(pid or ""), self.identifier, self.display_name, self.process_name))
 
     def matches_whatsapp(self) -> bool:
+        if getattr(self, "_matched_whatsapp_pid", False):
+            return True
         haystack = " ".join((self.process_name, self.display_name, self.identifier)).casefold()
         return "whatsapp" in haystack
 
     def matches_jwl(self) -> bool:
         haystack = " ".join((self.process_name, self.display_name, self.identifier)).casefold()
-        return "jwlibrary" in haystack
+        return any(
+            token in haystack
+            for token in ("jwlibrary", "jw library", "vlc.exe", "mediaplayer.exe", "microsoft.media.player")
+        )
 
     def get_peak_value(self) -> float:
         try:
-            return float(self._session.AudioMeterInformation.GetPeakValue())
+            ctl = getattr(self._session, "_ctl", None)
+            if ctl is not None:
+                from pycaw.pycaw import IAudioMeterInformation
+
+                meter = ctl.QueryInterface(IAudioMeterInformation)
+                return float(meter.GetPeakValue())
+            direct = getattr(self._session, "AudioMeterInformation", None)
+            if direct is not None:
+                return float(direct.GetPeakValue())
         except Exception:
-            return 0.0
+            pass
+        return 0.0
 
     def get_muted(self) -> bool:
         return bool(self._session.SimpleAudioVolume.GetMute())
@@ -112,18 +126,107 @@ def _process_name(process: Any) -> str:
     return str(value or "")
 
 
+def _iter_active_render_sessions(AudioUtilities, IAudioSessionManager2, IAudioSessionControl2, AudioSession):
+    """Enumerate WASAPI sessions across ALL active render endpoints (not only default speakers)."""
+    import comtypes
+
+    sessions = []
+    seen_ctl = set()
+    enum_fn = getattr(AudioUtilities, "GetDeviceEnumerator", None)
+    if callable(enum_fn):
+        try:
+            enumerator = enum_fn()
+            collection = enumerator.EnumAudioEndpoints(0, 1)  # eRender=0, DEVICE_STATE_ACTIVE=1
+            count = int(collection.GetCount())
+            for i in range(count):
+                try:
+                    endpoint = collection.Item(i)
+                    ep_id = str(endpoint.GetId() or "")
+                    mgr_raw = endpoint.Activate(IAudioSessionManager2._iid_, comtypes.CLSCTX_ALL, None)
+                    mgr = mgr_raw.QueryInterface(IAudioSessionManager2)
+                    session_enum = mgr.GetSessionEnumerator()
+                    s_count = int(session_enum.GetCount())
+                    for j in range(s_count):
+                        ctl = session_enum.GetSession(j)
+                        if ctl is None:
+                            continue
+                        ctl2 = ctl.QueryInterface(IAudioSessionControl2)
+                        if ctl2 is None:
+                            continue
+                        wrapper = AudioSession(ctl2)
+                        try:
+                            inst_id = wrapper.InstanceIdentifier or ""
+                        except Exception:
+                            inst_id = ""
+                        dedup_key = (ep_id, inst_id or id(ctl2))
+                        if dedup_key not in seen_ctl:
+                            seen_ctl.add(dedup_key)
+                            sessions.append(wrapper)
+                except Exception:
+                    continue
+            if sessions:
+                return sessions
+        except Exception:
+            pass
+    return list(AudioUtilities.GetAllSessions())
+
+
 def pycaw_sessions() -> list[_PycawSession]:
-    """Return current Windows render sessions, or raise a useful error."""
+    """Return current Windows render sessions across active playback devices."""
 
     if __import__("sys").platform != "win32":
         raise RuntimeError("O controle de sessões de áudio requer Windows 11.")
     try:
-        from pycaw.pycaw import AudioUtilities
+        from pycaw.pycaw import (
+            AudioSession,
+            AudioUtilities,
+            IAudioSessionControl2,
+            IAudioSessionManager2,
+        )
     except ImportError as exc:
         raise RuntimeError(
             "Dependência pycaw ausente. Reinstale o Meeting Assistant para ativar o controle de áudio."
         ) from exc
-    return [_PycawSession(session) for session in AudioUtilities.GetAllSessions()]
+
+    import pythoncom
+
+    com_init = False
+    try:
+        pythoncom.CoInitialize()
+        com_init = True
+    except Exception:
+        pass
+    try:
+        whatsapp_pids: set[int] = set()
+        try:
+            from meeting_assistant.services.app_audio_router import find_app_audio_pids
+
+            whatsapp_pids = set(find_app_audio_pids("WhatsApp.exe"))
+        except Exception:
+            pass
+        raw_sessions = _iter_active_render_sessions(
+            AudioUtilities, IAudioSessionManager2, IAudioSessionControl2, AudioSession
+        )
+        wrapped = []
+        for session in raw_sessions:
+            item = _PycawSession(session)
+            if whatsapp_pids:
+                try:
+                    pid = getattr(getattr(session, "Process", None), "pid", None)
+                    if pid is None:
+                        pid = getattr(session, "ProcessId", None)
+                    if isinstance(pid, int) and pid in whatsapp_pids:
+                        item._matched_whatsapp_pid = True
+                except Exception:
+                    pass
+            wrapped.append(item)
+        return wrapped
+    finally:
+        if com_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
 
 
 class SessionProvider(Protocol):
@@ -159,6 +262,11 @@ class WhatsAppAudioGuard(QObject):
         self._last_message = "WhatsApp: retorno silenciado por segurança."
         self._last_emitted: tuple[bool, str] | None = None
         self._original: dict[str, bool] = {}
+        self._routed_keys: set[str] = set()
+        self._routed_pids: set[int] = set()
+        self._isolate_busy = False
+        self._tick_count = 0
+        self._auto_isolate_enabled = provider is None
         self._timer = QTimer(self)
         self._timer.setInterval(max(250, refresh_ms))
         self._timer.timeout.connect(self.refresh)
@@ -219,6 +327,9 @@ class WhatsAppAudioGuard(QObject):
 
     def refresh(self) -> None:
         try:
+            self._tick_count += 1
+            if self._auto_isolate_enabled and (self._tick_count == 1 or self._tick_count % 3 == 0):
+                self._check_new_call_processes()
             sessions = self._matching_sessions()
             if not sessions:
                 self._emit(
@@ -226,6 +337,11 @@ class WhatsAppAudioGuard(QObject):
                     "WhatsApp não encontrado; o retorno ficará silenciado quando a chamada iniciar.",
                 )
                 return
+            if self._auto_isolate_enabled:
+                new_keys = {s.key for s in sessions} - self._routed_keys
+                if new_keys:
+                    self._routed_keys.update(new_keys)
+                    self._spawn_auto_isolation()
             self._apply(sessions)
         except Exception as exc:
             # The app must never turn an audio-control failure into a meeting
@@ -309,6 +425,49 @@ class WhatsAppAudioGuard(QObject):
         except Exception:
             # Restoration is best effort at shutdown and must not delay exit.
             return
+
+    def _check_new_call_processes(self) -> None:
+        import os
+
+        if os.environ.get("MEETING_ASSISTANT_TESTING"):
+            return
+        try:
+            from meeting_assistant.services.app_audio_router import (
+                WHATSAPP_APP,
+                ZOOM_APP,
+                find_app_audio_pids,
+            )
+
+            current_pids = set(find_app_audio_pids(ZOOM_APP)) | set(find_app_audio_pids(WHATSAPP_APP))
+            if current_pids - self._routed_pids or self._tick_count == 1:
+                self._routed_pids = current_pids
+                self._spawn_auto_isolation()
+            else:
+                self._routed_pids = current_pids
+        except Exception:
+            pass
+
+    def _spawn_auto_isolation(self) -> None:
+        import os
+        import threading
+
+        if self._isolate_busy or os.environ.get("MEETING_ASSISTANT_TESTING"):
+            return
+        self._isolate_busy = True
+
+        def _worker() -> None:
+            try:
+                from meeting_assistant.services.app_audio_router import (
+                    ensure_safe_windows_defaults_and_routes,
+                )
+
+                ensure_safe_windows_defaults_and_routes()
+            except Exception:
+                pass
+            finally:
+                self._isolate_busy = False
+
+        threading.Thread(target=_worker, name="AudioCallIsolation", daemon=True).start()
 
     def _emit(self, muted: bool, message: str) -> None:
         state = (bool(muted), message)

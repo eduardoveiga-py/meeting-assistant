@@ -441,6 +441,19 @@ Remediação completa das fragilidades apontadas em auditoria técnica (F1–F9)
 
 **Evidência:** Reprodução exata da falha/correção `.SetValue()` via PowerShell no Windows 11; testes de descoberta Zoom, layout de UI, áudio, Assistente AV, baseline e Ruff aprovados. Ensaio físico no Salão pendente.
 
+## 2026-12-17 — Versão 1.2.6: Isolamento Nativo de Microfones Zoom+WhatsApp, Restauração de Nomes AV, Ducking WASAPI Real e Janela Visível do Operador no Zoom
+
+**Retorno:** Capturas de tela da `v1.2.5` no Salão evidenciaram slugs na renomeação (`v_out_wapp`), ausência de `svcl.exe` na aba R3, abertura de janela preta oculta do Zoom quando o modo de 2ª tela do Zoom está desligado, mesa permanecendo aberta durante vídeos/cânticos do JWL e erro `"Your microphone is unavailable"` travando o áudio do Zoom ao abrir o WhatsApp.
+
+**Decisão:**
+1. Iterar apenas `ALL_PROJECT_ROLES` em `av_setup_dialog.py` e recuperar slugs em `identify_endpoint_role()`;
+2. Manter `PKEY_DISABLE_SYS_FX = 0` nos cabos virtuais e dispositivos USB PnP e implementar roteamento nativo Windows 11 (`IAudioPolicyConfigFactory` + `IPolicyConfig`) em `app_audio_router.py` com isolamento automático em `WhatsAppAudioGuard`;
+3. Consultar `_ctl.QueryInterface(IAudioMeterInformation)` em `_PycawSession.get_peak_value()`, elevar hold para 3,6s em `JWLMediaDuckingService` e mutar entradas físicas abertas em `obs_audio.py`;
+4. Excluir janelas invisíveis/cloaked não cacheadas em `zoom_hall_service.py` (candidato `physical_pending` em `docs/hall-policy-candidate.json`, baseline histórico preservado).
+
+**Evidência:** Novos testes de regressão em `tests/test_media_ducking_and_av_fixes.py`, suíte de testes de descoberta Zoom, roteamento, áudio e Ruff aprovados. Ensaio físico no Salão pendente.
+
+
 
 
 

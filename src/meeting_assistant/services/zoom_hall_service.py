@@ -178,7 +178,6 @@ class ZoomHallService(QObject):
                     | win32con.SWP_NOSIZE
                     | win32con.SWP_ASYNCWINDOWPOS,
                 )
-            show_window_async(self._zoom_hwnd, win32con.SW_MAXIMIZE)
             win32gui.SetWindowPos(
                 self._zoom_hwnd,
                 win32con.HWND_TOPMOST,
@@ -188,6 +187,7 @@ class ZoomHallService(QObject):
                 rect.height,
                 win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW | win32con.SWP_ASYNCWINDOWPOS,
             )
+            show_window_async(self._zoom_hwnd, win32con.SW_MAXIMIZE)
         except (OSError, RuntimeError) as exc:
             self.transition_diagnostic.emit({"phase": "show_command_error", "error": type(exc).__name__})
 
@@ -459,6 +459,7 @@ class ZoomHallService(QObject):
 
                 class_name = win32gui.GetClassName(hwnd)
                 visible = bool(win32gui.IsWindowVisible(hwnd))
+                cloaked = bool(JwlFastWindowGuard._cloak_state(hwnd))
                 rect = self._window_rect(hwnd)
                 controls = has_descendant_class(hwnd, _ZOOM_CONTROL_PANEL_CLASS)
                 # Do not log window titles: they can contain meeting/participant names.
@@ -468,6 +469,7 @@ class ZoomHallService(QObject):
                         "pid": int(pid),
                         "class_name": class_name,
                         "visible": visible,
+                        "cloaked": cloaked,
                         "width": rect.width,
                         "height": rect.height,
                         "has_controls": controls,
@@ -483,8 +485,10 @@ class ZoomHallService(QObject):
                     or has_descendant_class(hwnd, _ZOOM_WINDOW_CLASS)
                 ):
                     return True
-                # A previous app instance may have hidden this window. Its
-                # process/class/controls identify it even without our HWND cache.
+                # Skip DWM-cloaked uncached windows (suspended UWP/shell placeholders), while
+                # still allowing uncloaked hidden secondary windows cached by prior sessions.
+                if cloaked and int(hwnd) != self._zoom_hwnd:
+                    return True
                 if rect.width < 300 or rect.height < 180:
                     return True
                 candidates.append((controls, ZoomHallWindow(int(hwnd), int(pid), rect)))

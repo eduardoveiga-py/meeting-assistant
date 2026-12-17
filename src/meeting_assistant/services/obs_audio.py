@@ -162,7 +162,8 @@ def physical_choices(client):
         for x in choices(client, MIC, "device_id")
         if x["itemValue"] not in ("", "default")
         and not any(
-            t in x["itemName"].casefold() for t in ("cable", "voicemeeter", "virtual", "v-mic", "v-out")
+            t in x["itemName"].casefold()
+            for t in ("cable", "voicemeeter", "virtual", "v-mic", "v-out", "v_mic", "v_out")
         )
     ]
 
@@ -174,6 +175,17 @@ def application_choices(client, label):
         for x in choices(client, app_name(label), "window")
         if x["itemValue"].rsplit(":", 1)[-1].casefold() == APPS[label]
     ]
+
+
+def _has_audio_monitor_plugin(client) -> bool | None:
+    """Return False if OBS definitively reports audio_monitor is missing; None if unknown."""
+    try:
+        call(client, "GetSourceFilterDefaultSettings", filterKind="audio_monitor")
+        return True
+    except OBSSDKRequestError:
+        return False
+    except Exception:
+        return None
 
 
 def discover(client):
@@ -238,6 +250,7 @@ def discover(client):
         "monitor": monitor,
         "monitor_error": monitor_error,
         "whatsapp_device": next(iter(destinations)) if len(destinations) == 1 else "",
+        "audio_monitor_installed": _has_audio_monitor_plugin(client),
     }
 
 
@@ -263,11 +276,12 @@ def validate_selection(client, data):
 def activate(client, data):
     from meeting_assistant.services.obs_audio_gain import set_sync_verified, validate_sync_offsets
 
+    # Validate everything read-only BEFORE muting or altering any live OBS audio route,
+    # so a validation failure never silences an active meeting transmission.
     rows = inputs(client)
     check_kinds(rows)
     if not all(name in rows for name in SOURCES):
         raise ValueError("Prepare as fontes antes de ativar o envio.")
-    mute_managed(client)
     selected = validate_selection(client, data)
     syncs = data.get("sync_offsets_ms", {})
     validate_sync_offsets(syncs, selected)
@@ -378,11 +392,41 @@ def run_audio_task(client, action, data):
     if action == "activate":
         return activate(client, data)
     if action == "ducking_start":
-        call(client, "SetInputMute", inputName=MIC, inputMuted=True)
-        return {"ok": True}
+        return _ducking_mute(client, mute=True)
     if action == "ducking_end":
-        call(client, "SetInputMute", inputName=MIC, inputMuted=False)
-        return {"ok": True}
+        return _ducking_mute(client, mute=False)
     if action == "mute":
         return mute_managed(client)
     raise ValueError("Operação de áudio desconhecida.")
+
+
+_DUCKED_EXTRA_MICS: set[str] = set()
+
+
+def _ducking_mute(client, *, mute: bool) -> dict:
+    """Mute/unmute Hall desk/mic inputs in OBS while media audio (video/song) is playing."""
+    rows = inputs(client)
+    if mute:
+        if MIC in rows:
+            call(client, "SetInputMute", inputName=MIC, inputMuted=True)
+        for name, info in rows.items():
+            if name == MIC or info.get("inputKind") != MIC_KIND:
+                continue
+            try:
+                currently_muted = bool(call(client, "GetInputMute", inputName=name).get("inputMuted"))
+                if not currently_muted:
+                    call(client, "SetInputMute", inputName=name, inputMuted=True)
+                    _DUCKED_EXTRA_MICS.add(name)
+            except Exception:
+                continue
+    else:
+        if MIC in rows:
+            call(client, "SetInputMute", inputName=MIC, inputMuted=False)
+        for name in list(_DUCKED_EXTRA_MICS):
+            _DUCKED_EXTRA_MICS.discard(name)
+            if name in rows:
+                try:
+                    call(client, "SetInputMute", inputName=name, inputMuted=False)
+                except Exception:
+                    continue
+    return {"ok": True}

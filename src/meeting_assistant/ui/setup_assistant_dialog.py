@@ -638,6 +638,10 @@ class SetupAssistantDialog(QDialog):
             return
         pending = replace(self.owner.settings)
         self.editor.apply_to(pending)
+        if hasattr(self, "media_dialog") and hasattr(self.media_dialog, "language_combo"):
+            lang = self.media_dialog.language_combo.currentData()
+            if lang:
+                pending.congregation_language = lang
         if pending != self.owner.settings:
             answer = QMessageBox.question(
                 self,
@@ -646,16 +650,31 @@ class SetupAssistantDialog(QDialog):
                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
                 QMessageBox.Save,
             )
-            if answer == QMessageBox.Cancel or answer == QMessageBox.Save and not self._save():
+            if (
+                answer == QMessageBox.Cancel
+                or answer == QMessageBox.Save
+                and not self._save(notify_error=True)
+            ):
                 self._close_pending = False
                 self.deferred_action = None
                 return
         if self.audio.has_pending_changes() or self.hall.pending_png is not None:
+            details = []
+            if self.audio.has_pending_changes():
+                details.append(
+                    "Em Áudio, clique em 'Ativar envio' (aba Envio) ou 'Aplicar volumes' (aba Volumes) "
+                    "para aplicar no OBS."
+                )
+            if self.hall.pending_png is not None:
+                details.append("Em OBS e vídeo → Texto do Ano, aplique/salve a foto capturada.")
             answer = QMessageBox.question(
-                self, "Alterações ainda não aplicadas",
-                "Há áudio editado ou uma foto capturada ainda não salvos/aplicados. "
-                "Volte à categoria correspondente para concluir ou descarte estas edições.",
-                QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel,
+                self,
+                "Alterações ainda não aplicadas",
+                "Há alterações pendentes que exigem aplicação direta:\n\n• "
+                + "\n• ".join(details)
+                + "\n\nDeseja descartar estas alterações não aplicadas ou voltar para concluir?",
+                QMessageBox.Discard | QMessageBox.Cancel,
+                QMessageBox.Cancel,
             )
             if answer != QMessageBox.Discard:
                 self._close_pending = False
