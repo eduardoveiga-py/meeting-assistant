@@ -72,7 +72,11 @@ jobs:
         run: |
           python -m PyInstaller --clean --noconfirm packaging/MeetingAssistant.spec
           if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
-          $process = Start-Process dist/MeetingAssistant/MeetingAssistant.exe -ArgumentList '--self-check runtime-check.json' -Wait -PassThru
+          $process = Start-Process dist/MeetingAssistant/MeetingAssistant.exe -ArgumentList '--self-check runtime-check.json' -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw 'Packaged runtime self-check timed out after 60s'
+          }
           if ($process.ExitCode -ne 0) { throw 'Packaged runtime failed' }
           $check = Get-Content runtime-check.json -Raw | ConvertFrom-Json
           $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"

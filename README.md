@@ -3,7 +3,7 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-blue?style=flat-square&logo=windows)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue?style=flat-square&logo=python)
 ![PySide6](https://img.shields.io/badge/PySide6-GUI-green?style=flat-square&logo=qt)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.2.2-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.2.3-blue?style=flat-square)
 ![Testes](https://img.shields.io/badge/testes-1009%20passando-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 

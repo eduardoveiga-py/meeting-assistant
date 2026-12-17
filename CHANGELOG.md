@@ -1,5 +1,10 @@
 # Histórico de alterações
 
+## [1.2.3] — Correção da Pipeline de Release e Restauração de `update_service` / `MeetingAssistant.iss` — 17/12/2026
+
+- **Desbloqueio do Build Windows Release:** Restauração de `update_service.py` (remoção de erro de sintaxe de string tripla que travava `MeetingAssistant.exe --self-check` em diálogo modal no CI), limpeza de duplicações em `release_check.py`, correção da diretiva `RestartApplications=no` em `packaging/MeetingAssistant.iss` e adição de timeout de 60s no `--self-check` do `release.yml`.
+- **Empacotamento em `windows-2022`:** Ajuste de `scripts/ensure-jwl-capture.ps1 -PackageOnly` para permitir preparação do pacote JWL no runner de build do GitHub Actions.
+
 ## [1.2.1] — Plugin JWL Integrado ao Instalador e Reparo no App Empacotado — 17/12/2026
 
 - **Plugin JWL incluído no Instalador (`.exe`):** O workflow de build (`release.yml`) e o instalador Inno Setup (`packaging/MeetingAssistant.iss`) agora incluem e instalam automaticamente o pacote verificado `jwl-capture` (`meeting-assistant-jwl-capture.dll`) na pasta do OBS durante a instalação completa.
