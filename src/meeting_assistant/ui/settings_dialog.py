@@ -178,9 +178,47 @@ class SettingsDialog(QDialog):
             "Automático — normalmente %APPDATA%\\Zoom\\bin\\Zoom.exe"
         )
 
+        self.whatsapp_mode_combo = QComboBox()
+        self.whatsapp_mode_combo.addItem("WhatsApp Desktop (Aplicativo Windows)", "desktop")
+        self.whatsapp_mode_combo.addItem(
+            "WhatsApp Web (Navegador dedicado — menor CPU/RAM)", "web"
+        )
+        mode_idx = self.whatsapp_mode_combo.findData(
+            getattr(settings, "whatsapp_mode", "desktop")
+        )
+        self.whatsapp_mode_combo.setCurrentIndex(mode_idx if mode_idx >= 0 else 0)
+        self.whatsapp_mode_combo.setToolTip(
+            "No modo Web, o Meeting Assistant abre um perfil isolado de navegador "
+            "com login salvo, OBS Virtual Camera e áudio isolado por padrão."
+        )
+
+        self.whatsapp_web_url_edit = QLineEdit(getattr(settings, "whatsapp_web_url", ""))
+        self.whatsapp_web_url_edit.setPlaceholderText("https://web.whatsapp.com")
+        self.whatsapp_web_url_edit.setToolTip(
+            "Link opcional do WhatsApp Web ou chamada (deixe vazio para https://web.whatsapp.com)."
+        )
+
+        self.whatsapp_browser_edit = QLineEdit(
+            getattr(settings, "whatsapp_browser_executable", "")
+        )
+        self.whatsapp_browser_edit.setPlaceholderText(
+            "Automático — Chromium, Edge, Chrome ou Brave em perfil isolado"
+        )
+
         startup_form.addRow("Link da reunião Zoom", self.zoom_join_edit)
         startup_form.addRow("Executável do OBS", self.obs_executable_edit)
         startup_form.addRow("Executável do Zoom", self.zoom_executable_edit)
+        startup_form.addRow("Modo do WhatsApp", self.whatsapp_mode_combo)
+        startup_form.addRow("Link WhatsApp Web", self.whatsapp_web_url_edit)
+        startup_form.addRow("Navegador WhatsApp Web", self.whatsapp_browser_edit)
+
+        def _sync_whatsapp_mode_fields() -> None:
+            is_web = str(self.whatsapp_mode_combo.currentData() or "desktop") == "web"
+            self.whatsapp_web_url_edit.setEnabled(is_web)
+            self.whatsapp_browser_edit.setEnabled(is_web)
+
+        self.whatsapp_mode_combo.currentIndexChanged.connect(_sync_whatsapp_mode_fields)
+        _sync_whatsapp_mode_fields()
 
         startup_hint = QLabel(
             "Deixe os caminhos vazios para detecção automática. "
@@ -476,6 +514,9 @@ class SettingsDialog(QDialog):
         settings.zoom_join_url = self.zoom_join_edit.text().strip()
         settings.obs_executable = self.obs_executable_edit.text().strip()
         settings.zoom_executable = self.zoom_executable_edit.text().strip()
+        settings.whatsapp_mode = str(self.whatsapp_mode_combo.currentData() or "desktop")
+        settings.whatsapp_web_url = self.whatsapp_web_url_edit.text().strip()
+        settings.whatsapp_browser_executable = self.whatsapp_browser_edit.text().strip()
         settings.telemetry_enabled = self.telemetry_check.isChecked()
         settings.telemetry_sync_enabled = self.telemetry_sync_check.isChecked()
         settings.telemetry_screenshots = self.telemetry_screenshots_check.isChecked()

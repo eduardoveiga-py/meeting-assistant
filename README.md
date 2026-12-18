@@ -3,8 +3,8 @@
 ![Windows 11](https://img.shields.io/badge/Windows-11-blue?style=flat-square&logo=windows)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue?style=flat-square&logo=python)
 ![PySide6](https://img.shields.io/badge/PySide6-GUI-green?style=flat-square&logo=qt)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.2.6-blue?style=flat-square)
-![Testes](https://img.shields.io/badge/testes-1025%20passando-brightgreen?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.2.7-blue?style=flat-square)
+![Testes](https://img.shields.io/badge/testes-1035%20passando-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
 O **Meeting Assistant** é um orquestrador open-source criado para simplificar e automatizar a operação de áudio e vídeo em Salões do Reino. Ele conecta e coordena **OBS Studio, JW Library, Zoom e WhatsApp**, permitindo que o operador foque na reunião, sem se preocupar com transições manuais complexas, roteamento de áudio ou gerenciamento de múltiplas janelas.
@@ -118,7 +118,15 @@ F1 mostra os atalhos disponíveis. Atalhos globais são opcionais e não substit
 
 ## 🚀 Versões Recentes e Estado do Projeto
 
-* **Versão 1.2.0 (Versão Atual):**
+* **Versão 1.2.7 (Versão Atual):**
+  * **Modo WhatsApp Web em Navegador Isolado:** Lançamento em janela `--app=` com perfil dedicado (`WhatsAppWebProfile`), login persistido separadamente e permissões de microfone/câmera pré-autorizadas.
+  * **Roteamento WinRT e Botão Mudo Padrão no Painel:** Detecção automática dos PIDs do navegador dedicado em `WhatsAppAudioGuard` e `app_audio_router.py`, mantendo a saída silenciada por padrão até clique no botão **WhatsApp** e evitando autostart da câmera MF nativa quando usando **OBS Virtual Camera**.
+  * **Cobertura de 1035 Testes Automatizados:** 100% de aprovação com preservação estrita do baseline protegido do Salão e zero violações no Ruff.
+
+* **Versão 1.2.6:**
+  * Desbloqueio simultâneo de microfones Zoom + WhatsApp (`AudioDG SysFx=0` + roteamento nativo Windows 11 via `AudioPolicyConfig`/`IPolicyConfig`), restauração automática de nomes AV, sensor WASAPI real de picos do JW Library, janela visível maximizada em `Zoom → Salão` e padrão recomendado de áudio com 1 clique.
+
+* **Versão 1.2.0:**
   * **Retorno Instantâneo de Mídia Externa:** Eliminação da latência de 10 segundos no encerramento de mídias, com fechamento imediato do popup, restauração prioritária (`HWND_TOPMOST`/`SW_RESTORE`) da 2ª tela do JW Library, reativação imediata do guardião e transição para Palco no OBS.
   * **Estabilidade de Layout e Ergonomia da Interface:** Novo container `_MainContentScrollArea` com rolagem automática desacoplada mantendo os botões de controle de apresentação sempre visíveis; altura do status de automação fixada em 24px sem quebras de linha ou jitter vertical.
   * **Diagnóstico Pré-Reunião Resiliente (Preflight Check):** Resolução de falso-positivo de câmera com métodos thread-safe no `ObsController` via locks, autodetecção de senhas do WebSocket e fallback de telas via `QApplication.screens()`.

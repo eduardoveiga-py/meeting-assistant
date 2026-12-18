@@ -123,6 +123,14 @@ def find_app_audio_pids(app_name: str, *, include_sessions: bool = True) -> list
     except Exception as exc:
         logger.debug("Process scan failed for %s: %s", app_name, exc)
 
+    if is_wapp:
+        try:
+            from meeting_assistant.services.whatsapp_web import find_whatsapp_web_pids
+
+            pids.update(find_whatsapp_web_pids())
+        except Exception as exc:
+            logger.debug("WhatsApp Web PID lookup failed: %s", exc)
+
     if include_sessions:
         for sess in get_active_sessions_for_app(app_name):
             spid = sess.get("pid")

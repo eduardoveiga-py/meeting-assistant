@@ -1686,6 +1686,8 @@ class MainWindow(QMainWindow):
     def _auto_start_camera(self) -> None:
         if getattr(self.settings, "whatsapp_enabled", True) is False:
             return
+        if getattr(self.settings, "whatsapp_mode", "desktop") == "web":
+            return
         if getattr(self, "_manual_camera_stopped", False):
             return
         session = self._ensure_camera_session()
@@ -1707,9 +1709,13 @@ class MainWindow(QMainWindow):
         if self.camera_session is None or not hasattr(self, "camera_button"):
             return
         state = self.camera_session.state
+        wa_enabled = getattr(self.settings, "whatsapp_enabled", True)
+        is_web = getattr(self.settings, "whatsapp_mode", "desktop") == "web"
         running = state == "running"
         busy = state in {"starting", "stopping"}
-        if running:
+        if is_web and state == "off":
+            text = "🌐 OBS Virtual Cam (Web)"
+        elif running:
             text = "⏹️ Parar câmera"
         elif state == "waiting_obs":
             text = "⏳ Aguardando OBS"
@@ -1725,11 +1731,20 @@ class MainWindow(QMainWindow):
         if whatsapp_svg.is_file():
             self.camera_button.setIcon(QIcon(str(whatsapp_svg)))
             self.camera_button.setIconSize(QSize(16, 16))
-        wa_enabled = getattr(self.settings, "whatsapp_enabled", True)
-        enabled = bool(self.camera_session.supported) and not busy and wa_enabled
+        enabled = (
+            bool(self.camera_session.supported)
+            and not busy
+            and wa_enabled
+            and not (is_web and state == "off")
+        )
         self.camera_button.setEnabled(enabled)
         if not wa_enabled:
             tip = "Câmera desativada no perfil atual (WhatsApp desativado)."
+        elif is_web and state == "off":
+            tip = (
+                "Modo WhatsApp Web ativo: selecione 'OBS Virtual Camera' no navegador "
+                "(economiza CPU e RAM)."
+            )
         elif not self.camera_session.supported:
             tip = f"Câmera virtual indisponível: {self.camera_session.message}"
         else:
@@ -1743,7 +1758,7 @@ class MainWindow(QMainWindow):
             self.settings_service.save(self.settings)
         self._apply_whatsapp_visibility()
         session = self._ensure_camera_session()
-        if checked:
+        if checked and getattr(self.settings, "whatsapp_mode", "desktop") != "web":
             self._manual_camera_stopped = False
             if session and session.state in ("off", "error", "waiting_obs"):
                 session.start()
@@ -1764,6 +1779,11 @@ class MainWindow(QMainWindow):
                 "Silencia ou libera o áudio do WhatsApp." 
                 if enabled else "WhatsApp desativado no perfil atual."
             )
+        if getattr(self.settings, "whatsapp_mode", "desktop") == "web":
+            session = getattr(self, "camera_session", None)
+            if session is not None and session.state in ("running", "starting", "waiting_obs"):
+                self._manual_camera_stopped = True
+                session.stop()
         if hasattr(self, "camera_button"):
             self._on_camera_state()
             

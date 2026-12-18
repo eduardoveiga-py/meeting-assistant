@@ -285,7 +285,12 @@ def activate(client, data):
     selected = validate_selection(client, data)
     syncs = data.get("sync_offsets_ms", {})
     validate_sync_offsets(syncs, selected)
-    profile, whatsapp_device = validate_route(client, data)
+    try:
+        profile, whatsapp_device = validate_route(client, data)
+    except ValueError as exc:
+        if "próprio Zoom" in str(exc):
+            mute_managed(client)
+        raise
     scenes = tuple(dict.fromkeys(data.get("scenes", [])))
     existing = {s["sceneName"] for s in call(client, "GetSceneList")["scenes"]}
     if len(scenes) != 3 or BUS in scenes or not set(scenes).issubset(existing):

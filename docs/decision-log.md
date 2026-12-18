@@ -453,6 +453,17 @@ Remediação completa das fragilidades apontadas em auditoria técnica (F1–F9)
 
 **Evidência:** Novos testes de regressão em `tests/test_media_ducking_and_av_fixes.py`, suíte de testes de descoberta Zoom, roteamento, áudio e Ruff aprovados. Ensaio físico no Salão pendente.
 
+## 2026-12-17 — Versão 1.2.7: Modo WhatsApp Web Isolado (Economia de CPU/RAM + Controle WASAPI)
+
+**Contexto:** No PC do Salão, o operador relatou alto consumo de CPU/RAM usando WhatsApp Desktop (UWP/WebView2) com a câmera virtual nativa em software, e confirmou que o WhatsApp Web aceita `OBS Virtual Camera` com menor carga.
+
+**Decisão:**
+1. Criar `services/whatsapp_web.py` executando Chromium/Edge/Chrome/Brave em `--user-data-dir=%LOCALAPPDATA%\MeetingAssistant\WhatsAppWebProfile` e `--app=<url>`, com permissões pré-gravadas em `Default/Preferences` para microfone, câmera e notificações;
+2. Integrar `find_whatsapp_web_pids()` em `app_audio_router.find_app_audio_pids("WhatsApp.exe")` para herdar o roteamento WinRT (`Mesa de Som (Retorno P2)` / `V-MIC Wapp`) e o controle de mudo fail-closed de `WhatsAppAudioGuard`;
+3. Integrar abertura em `MeetingLauncherService`, fechamento isolado em `MeetingShutdownService`, configuração em `SettingsDialog` e suspensão do autostart de `meeting-assistant-camera.exe` em `MainWindow` quando `whatsapp_mode == "web"`.
+
+**Evidência:** Suíte `tests/test_whatsapp_web.py`, regressão completa e Ruff check executados após as alterações finais. Ensaio físico com chamada real no Salão pendente.
+
 
 
 

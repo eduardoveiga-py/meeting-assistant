@@ -29,6 +29,9 @@ class AppSettings:
     auto_mute_mic_for_jwl_media: bool = True
     congregation_name: str = ""
     whatsapp_enabled: bool = False
+    whatsapp_mode: str = "desktop"
+    whatsapp_web_url: str = ""
+    whatsapp_browser_executable: str = ""
     global_shortcuts: bool = False
     camera_ip: str = "10.0.0.40"
     camera_rtsp_port: int = 554
@@ -164,6 +167,8 @@ class SettingsService:
                     valid = valid_layout(value)
                 if valid and item.name == "audio_profile":
                     valid = value in {"shared", "whatsapp_zoom"}
+                if valid and item.name == "whatsapp_mode":
+                    valid = value in {"desktop", "web"}
                 if valid and item.name == "audio_applications":
                     valid = all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
                 if valid and item.name == "audio_extra_filters":

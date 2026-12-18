@@ -98,7 +98,10 @@ def ensure_filter(client, source, name, kind, settings, *, enabled=True):
             )
         except Exception as exc:
             if kind == "audio_monitor":
-                raise ValueError(
+                class AudioMonitorMissingError(ValueError, RuntimeError):
+                    pass
+
+                raise AudioMonitorMissingError(
                     "Plugin Audio Monitor não encontrado no OBS. Feche o OBS e instale-o em "
                     "Ajustes → Instalação e plugins → Instalar Audio Monitor."
                 ) from exc

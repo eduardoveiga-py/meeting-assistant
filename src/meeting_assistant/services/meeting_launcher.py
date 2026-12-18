@@ -207,11 +207,32 @@ class MeetingLauncherService(QObject):
 
         if self._cancel.is_set():
             return
-        self.progress_changed.emit("Abrindo WhatsApp…")
-        if self._open_uri("whatsapp://"):
-            notes.append("WhatsApp solicitado")
+        if getattr(settings, "whatsapp_enabled", True) is False:
+            notes.append("WhatsApp desativado nas configurações")
+        elif getattr(settings, "whatsapp_mode", "desktop") == "web":
+            self.progress_changed.emit("Abrindo WhatsApp Web (navegador dedicado)…")
+            try:
+                from meeting_assistant.services.whatsapp_web import launch_whatsapp_web
+
+                ok_web, msg_web = launch_whatsapp_web(settings)
+                notes.append(msg_web)
+                if ok_web:
+                    try:
+                        from meeting_assistant.services.app_audio_router import (
+                            ensure_safe_windows_defaults_and_routes,
+                        )
+
+                        ensure_safe_windows_defaults_and_routes()
+                    except Exception:
+                        pass
+            except Exception as exc:
+                notes.append(f"Não foi possível abrir o WhatsApp Web: {exc}")
         else:
-            notes.append("Não foi possível abrir o WhatsApp")
+            self.progress_changed.emit("Abrindo WhatsApp…")
+            if self._open_uri("whatsapp://"):
+                notes.append("WhatsApp solicitado")
+            else:
+                notes.append("Não foi possível abrir o WhatsApp")
 
         # A process appearing once is not a completed startup. In the reported
         # session JWL disappeared 28 seconds after the old success summary.

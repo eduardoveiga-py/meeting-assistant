@@ -61,14 +61,25 @@ class MeetingShutdownService(QObject):
     def _run(self):
         requested, errors, pending = [], [], []
         try:
-            windows = [w for w in self.backend.windows() if w.process in TARGETS]
+            try:
+                from meeting_assistant.services.whatsapp_web import find_whatsapp_web_pids
+
+                web_pids = set(find_whatsapp_web_pids())
+            except Exception:
+                web_pids = set()
+
+            all_windows = self.backend.windows()
+            windows = [w for w in all_windows if w.process in TARGETS]
+            web_windows = [w for w in all_windows if web_pids and w.pid in web_pids]
             monitors = self.backend.monitors()
             work = next((m["work"] for m in monitors if m["primary"]), None)
             jwl = main_jwl(windows, work) if work else None
-            
+
             by_exe = {}
             for window in windows:
                 by_exe.setdefault(window.process, []).append(window)
+            if web_windows:
+                by_exe["WhatsApp Web"] = web_windows
                 
             tracked = []
             for process_name, candidates in by_exe.items():

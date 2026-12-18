@@ -1,5 +1,12 @@
 # Histórico de alterações
 
+## [1.2.7] — Modo WhatsApp Web em Navegador Isolado, Roteamento de Áudio Dedicado e Economia de CPU/RAM — 17/12/2026
+
+- **Launcher Isolado do WhatsApp Web (`whatsapp_web.py`):** Novo perfil dedicado (`%LOCALAPPDATA%\MeetingAssistant\WhatsAppWebProfile`) em modo aplicativo (`--app=`), com pré-autorização de câmera, microfone e notificações, mantendo login salvo separadamente das abas pessoais do operador.
+- **Ajustes, Início e Encerramento de Reunião:** Novos campos em `SettingsDialog` (`whatsapp_mode`, `whatsapp_web_url`, `whatsapp_browser_executable`), lançamento automático em `MeetingLauncherService` e encerramento seletivo em `MeetingShutdownService` somente para os PIDs do perfil isolado.
+- **Roteamento WinRT e Botão Mudo Padrão para o WhatsApp Web:** `find_app_audio_pids("WhatsApp.exe")` passa a incluir `find_whatsapp_web_pids()`, permitindo que `app_audio_router.py` e `WhatsAppAudioGuard` isolem e silenciem/liberem o áudio da chamada no navegador sem vazar para o Salão ou Zoom.
+- **Redução de Consumo de CPU/RAM:** Em `whatsapp_mode == "web"`, `MainWindow` pula o autostart da câmera nativa em software (`meeting-assistant-camera.exe`) para que o navegador utilize diretamente a `OBS Virtual Camera`.
+
 ## [1.2.6] — Microfones Zoom+WhatsApp Simultâneos, Roteamento Nativo Sem `svcl`, Nomes AV, Ducking JWL e Janela Operador Zoom (`INC-044`) — 17/12/2026
 
 - **Desbloqueio de Microfones Zoom + WhatsApp (`AudioDG SysFx=0` + `IPolicyConfig` + `AudioPolicyConfig`):** Restauração do mixer/conversor compartilhado (`PKEY_DISABLE_SYS_FX = 0`) nos cabos `VB-Audio` e interfaces `USB PnP`, implementação de roteamento por processo nativo no Windows 11 via `combase.dll` (`Windows.Media.Internal.AudioPolicyConfig`, incluindo filhos `msedgewebview2.exe` do WhatsApp) sem exigir `svcl.exe`, e isolamento automático do Microfone Padrão do Windows fora do `Cable A`.
